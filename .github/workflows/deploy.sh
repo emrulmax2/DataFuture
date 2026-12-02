@@ -150,7 +150,7 @@ echo "was at: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 # storage/fonts/installed-fonts.json is DOMPDF's font registry. DOMPDF rewrites it
 # on the server whenever a PDF uses a font it has not seen before, so the server's
 # copy drifts from git and the pull below refuses to overwrite it. The copy in git
-# is the one deploys should use; DOMPDF rebuilds any missing entries on demand.
+# is the one deploys should use; DOMPDF re-registers fonts that are not listed.
 # Keep the server's copy in storage/deploy-backups/ first so nothing is lost silently.
 if ! git diff --quiet -- storage/fonts/installed-fonts.json; then
     mkdir -p storage/deploy-backups
@@ -162,6 +162,12 @@ fi
 git pull origin main
 echo "now at: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 
+# The registry from git can name font files that only exist on the machine that
+# committed it (DOMPDF does NOT rebuild an entry whose file is missing - it
+# crashes with 'Undefined array key .../storage/fonts/<font>'). Drop such entries
+# so DOMPDF falls back to the next font in the CSS stack. Runs after composer
+# install (phase 3) because it needs vendor/ - see below.
+
 if [ "$DEPLOY_SHA" != "unknown" ] && [ "$(git rev-parse HEAD)" != "$DEPLOY_SHA" ]; then
     echo "::warning title=Commit mismatch::Server is on $(git rev-parse HEAD) but the workflow deployed $DEPLOY_SHA. Someone may have pushed during the run."
 fi
@@ -170,6 +176,9 @@ fi
 phase "3/6 Composer dependencies"
 
 $COMPOSER_RUN install --no-interaction --no-dev --prefer-dist --optimize-autoloader
+
+# Font registry clean-up (see the note in phase 2).
+"$PHP_BIN" artisan dompdf:prune-fonts
 
 # ---------------------------------------------------------------------------
 phase "4/6 Database migrations"
