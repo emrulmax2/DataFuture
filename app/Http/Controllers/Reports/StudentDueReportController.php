@@ -25,7 +25,7 @@ class StudentDueReportController extends Controller
         return view('pages.reports.student-due.index', [
             'title' => 'Student Due Report - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Student Due Report', 'href' => 'javascript:void(0);']
             ],
             'semester' => Semester::where('id', '>=', 121)->orderBy('name', 'DESC')->get(),

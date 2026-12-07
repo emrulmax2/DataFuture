@@ -59,10 +59,10 @@ class StudentPerformanceReportController extends Controller
         });
         
         return view('pages.reports.performance.index', [
-            'title' => 'Student Result Reports - London Churchill College',
+            'title' => 'Student Performance Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
-                ['label' => 'Student Result Reports', 'href' => 'javascript:void(0);']
+                ['label' => 'Reports', 'href' => route('reports')],
+                ['label' => 'Student Performance Reports', 'href' => 'javascript:void(0);']
             ],
             'semesters' => $semesters,
             'courses' => $courses,

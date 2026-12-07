@@ -19,7 +19,7 @@ class ActiveStudentByDateController extends Controller
         return view('pages.reports.active-students.index', [
             'title' => 'Active Students By Date Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Active Students By Date', 'href' => 'javascript:void(0);']
             ]
         ]);

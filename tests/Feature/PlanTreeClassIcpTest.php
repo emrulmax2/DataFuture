@@ -68,7 +68,31 @@ class PlanTreeClassIcpTest extends TestCase
         $icp = strpos($html, 'Send Class ICP');
         $this->assertNotFalse($icp);
         $this->assertGreaterThan($assign, $icp);
-        $this->assertStringContainsString('sendClassIcp" data-yearid="'.$this->coords['yearid'].'" data-attendanceSemester="'.$this->coords['termid'].'"', $html);
+        // Since 7 Dec 2026 both actions sit in the paper-plane menu, each with the group's coordinates.
+        $attrs = 'data-yearid="'.$this->coords['yearid'].'" data-attendanceSemester="'.$this->coords['termid'].'" data-courseid="'.$this->coords['courseid'].'" data-groupid="'.$this->coords['groupid'].'"';
+        $this->assertStringContainsString('aria-label="Class ICP"', $html);
+        $this->assertStringContainsString($attrs.' class="dropdown-item sendClassIcp"', $html);
+        $this->assertStringContainsString($attrs.' class="dropdown-item downloadClassIcp"', $html);
+        $this->assertGreaterThan($icp, strpos($html, 'Download the ICP'));
+    }
+
+    public function test_download_gives_the_same_pdf_send_class_icp_attaches(): void
+    {
+        Storage::fake('local');
+        $main = $this->actingAs($this->staff())->postJson(route('plans.tree.class.icp.prepare'), $this->coords)->json('groups.0');
+        $routine = app(ClassRoutineBuilder::class)->forStudent((int) $main['sample_student_id'], (int) $this->coords['termid']);
+
+        $response = $this->actingAs($this->staff())->get(route('plans.tree.class.icp.download', $this->coords))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'attachment; filename="'.ClassRoutineGroupPdf::fileName($routine).'"');
+
+        $this->assertSame(app(ClassRoutineGroupPdf::class)->bytes($routine), $response->getContent());
+    }
+
+    public function test_download_for_a_group_with_nobody_assigned_says_so(): void
+    {
+        $this->actingAs($this->staff())->getJson(route('plans.tree.class.icp.download', ['yearid' => 0, 'termid' => 0, 'courseid' => 0, 'groupid' => 0]))
+            ->assertStatus(422)->assertJsonFragment(['message' => 'No students are assigned to this group\'s class plans yet, so there is no class routine to download.']);
     }
 
     public function test_prepare_lists_the_groups_students_with_one_shared_pdf_and_a_preview(): void

@@ -8209,6 +8209,52 @@ select.cm-classinput {
     color: #fff;
 }
 
+/* Class ICP menu (7 Dec 2026): the paper-plane button opens Send Class ICP and
+ * Download the ICP. While the download builds, the icon turns into a spinner. */
+.cm-btn--icp.cm-btn--icon {
+    border-radius: 999px;
+    color: #fff;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+    width: 38px;
+}
+
+.cm-btn--icp.cm-btn--icon svg {
+    margin: 0;
+}
+
+.cm-icpdrop__spin {
+    animation: cm-icp-spin 0.8s linear infinite;
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    border-radius: 50%;
+    border-top-color: #fff;
+    display: none;
+    height: 16px;
+    width: 16px;
+}
+
+.cm-icpdrop.is-busy .cm-icpdrop__spin {
+    display: block;
+}
+
+.cm-icpdrop.is-busy .cm-btn--icon svg {
+    display: none;
+}
+
+.cm-icpdrop.is-busy .cm-btn--icon {
+    cursor: progress;
+}
+
+@keyframes cm-icp-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* The menu is portalled to <body> by the theme, so its caption rides on its own class. */
+.cm-treemenu.cm-icpmenu .dropdown-content::before {
+    content: "Class ICP";
+}
+
 .cm-modal__body.cm-icp {
     display: block;
 }

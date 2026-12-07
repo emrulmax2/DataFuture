@@ -44,10 +44,10 @@ class StudentWorkplacementReportController extends Controller
         });
         
         return view('pages.reports.workplacement.index', [
-            'title' => 'Student Result Reports - London Churchill College',
+            'title' => 'Student Work Placement Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
-                ['label' => 'Student Result Reports', 'href' => 'javascript:void(0);']
+                ['label' => 'Reports', 'href' => route('reports')],
+                ['label' => 'Student Work Placement Reports', 'href' => 'javascript:void(0);']
             ],
             'semesters' => $semesters,
             'courses' => $courses,

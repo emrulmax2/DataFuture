@@ -52,7 +52,7 @@ class StudentDataReportController extends Controller
         return view('pages.reports.data.index', [
             'title' => 'Student Data Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Student Data Reports', 'href' => 'javascript:void(0);']
             ],
             'semesters' => $semesters,

@@ -1120,6 +1120,7 @@ Route::middleware('auth')->group(function() {
     Route::controller(\App\Http\Controllers\CourseManagement\PlanTreeClassIcpController::class)->group(function() {
         Route::post('course-management/plans/tree/class-icp/prepare', 'prepare')->name('plans.tree.class.icp.prepare');
         Route::get('course-management/plans/tree/class-icp/preview', 'preview')->name('plans.tree.class.icp.preview');
+        Route::get('course-management/plans/tree/class-icp/download', 'download')->name('plans.tree.class.icp.download');
         Route::post('course-management/plans/tree/class-icp/send', 'send')->name('plans.tree.class.icp.send');
     });
 
