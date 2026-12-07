@@ -1361,7 +1361,7 @@ class DatafutureReportController extends Controller
         return view('pages.reports.datafuture.index', [
             'title' => 'Site Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'My Downloads', 'href' => 'javascript:void(0);']
             ],
         ]);

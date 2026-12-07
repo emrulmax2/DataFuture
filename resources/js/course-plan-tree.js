@@ -1546,6 +1546,53 @@ const TABLE_ID = "#classPlanTreeListTable";
             });
     });
 
+    /* Download the ICP (7 Dec 2026): the same group PDF Send Class ICP attaches, saved
+     * straight away. The menu is portalled to <body>, so the busy state goes on every
+     * Class ICP button (only one group panel is open at a time). A failure opens the
+     * ICP dialog with the server's reason. */
+    let icpDownloading = false;
+    const icpBusy = (on) => document.querySelectorAll(".cm-icpdrop").forEach((el) => {
+        el.classList.toggle("is-busy", on);
+        el.querySelector(".dropdown-toggle")?.setAttribute("aria-busy", on ? "true" : "false");
+    });
+
+    $(document).on("click", ".downloadClassIcp", function (event) {
+        event.preventDefault();
+        if (icpDownloading) return;
+        icpDownloading = true;
+        icpBusy(true);
+
+        axios({ method: "get", url: route("plans.tree.class.icp.download"), params: leaderCoords(this), responseType: "blob" })
+            .then((response) => {
+                const header = response.headers["content-disposition"] || "";
+                const match = header.match(/filename="?([^";]+)"?/i);
+                const url = URL.createObjectURL(response.data);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = match ? match[1] : "Class_Routine.pdf";
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 10000);
+            })
+            .catch(async (error) => {
+                let message = "The class routine could not be downloaded. Please try again.";
+                const data = error.response && error.response.data;
+                if (data && typeof data.text === "function") {
+                    try { message = JSON.parse(await data.text()).message || message; } catch (e) { /* not JSON: keep the fallback */ }
+                }
+                if (!icpModalEl || icp.running) return;
+                icpModalEl.querySelector("[data-cm-icp-eyebrow]").textContent = "Group";
+                icpLabels({ title: "Download the ICP", cancel: "Close" });
+                icpMessage(message);
+                modal("sendClassIcpModal").show();
+            })
+            .finally(() => {
+                icpDownloading = false;
+                icpBusy(false);
+            });
+    });
+
     if (icpModalEl) {
         icpModalEl.addEventListener("change", (event) => {
             const all = event.target.closest("[data-cm-icp-all]");

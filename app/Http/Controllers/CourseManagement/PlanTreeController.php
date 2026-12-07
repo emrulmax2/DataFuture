@@ -322,11 +322,21 @@ class PlanTreeController extends Controller
                             $html .= '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M19 8v6M22 11h-6"></path></svg>';
                             $html .= 'Assign / Deassign Students';
                         $html .= '</a>';
-                        // The group's class routine PDF emailed to each of its students (30 Oct 2026; PlanTreeClassIcpController).
-                        $html .= '<button type="button" class="cm-btn cm-btn--pill cm-btn--icp sendClassIcp" data-yearid="'.$academicYearId.'" data-attendanceSemester="'.$termDeclaredData.'" data-courseid="'.$courseId.'" data-groupid="'.$group->id.'">';
-                            $html .= '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"></path><path d="M22 2l-7 20-4-9-9-4 20-7z"></path></svg>';
-                            $html .= 'Send Class ICP';
-                        $html .= '</button>';
+                        // Class ICP menu (7 Dec 2026): Send Class ICP emails the group's class routine PDF to each of its
+                        // students (30 Oct 2026); Download the ICP saves that same PDF (PlanTreeClassIcpController).
+                        $icpAttrs = 'data-yearid="'.$academicYearId.'" data-attendanceSemester="'.$termDeclaredData.'" data-courseid="'.$courseId.'" data-groupid="'.$group->id.'"';
+                        $html .= '<span class="dropdown cm-icpdrop">';
+                            $html .= '<button type="button" class="dropdown-toggle cm-btn cm-btn--icp cm-btn--icon" aria-expanded="false" data-tw-toggle="dropdown" aria-label="Class ICP" title="Class ICP">';
+                                $html .= '<span class="cm-icpdrop__spin" aria-hidden="true"></span>';
+                                $html .= '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"></path><path d="M22 2l-7 20-4-9-9-4 20-7z"></path></svg>';
+                            $html .= '</button>';
+                            $html .= '<span class="dropdown-menu cm-treemenu cm-icpmenu">';
+                                $html .= '<ul class="dropdown-content">';
+                                    $html .= '<li><a href="javascript:void(0);" '.$icpAttrs.' class="dropdown-item sendClassIcp"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"></path><path d="M22 2l-7 20-4-9-9-4 20-7z"></path></svg>Send Class ICP</a></li>';
+                                    $html .= '<li><a href="javascript:void(0);" '.$icpAttrs.' class="dropdown-item downloadClassIcp"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>Download the ICP</a></li>';
+                                $html .= '</ul>';
+                            $html .= '</span>';
+                        $html .= '</span>';
                     $html .= '</div>';
                 endif;
             $html .= '</div>';

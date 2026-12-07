@@ -61,7 +61,7 @@ class StudentProgressMonitoringReportController extends Controller
         return view('pages.reports.progress.index', [
             'title' => 'Student Progress Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => '/reports'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Student Progress Reports', 'href' => 'javascript:void(0);']
             ],
             'semesters' => $semesters,

@@ -31,7 +31,7 @@ class AttendanceReportController extends Controller
         return view('pages.reports.attendance.index', [
             'title' => 'Attendance Reports - London Churchill College',
             'breadcrumbs' => [
-                ['label' => 'Reports', 'href' => 'javascript:void(0);'],
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Attendance Reports', 'href' => 'javascript:void(0);']
             ],
             'semesters' => Semester::all()->sortByDesc("name"),

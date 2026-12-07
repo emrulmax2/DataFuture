@@ -75,6 +75,36 @@ class PlanTreeClassIcpController extends Controller
         ]);
     }
 
+    /**
+     * "Download the ICP" (user, 7 Dec 2026): the group's class routine PDF, the same file Send Class ICP
+     * attaches. When some students' plans differ, the group's own routine (the biggest set) is the one given.
+     */
+    public function download(Request $request, ClassRoutineBuilder $builder, ClassRoutineGroupPdf $pdfs)
+    {
+        $request->validate(self::COORDS);
+        $termId = (int) $request->termid;
+        $ids = $this->studentIds($request);
+        if (!$ids) {
+            return response()->json(['message' => 'No students are assigned to this group\'s class plans yet, so there is no class routine to download.'], 422);
+        }
+
+        $sets = $pdfs->groups($ids, $termId)['groups'];
+        if (!$sets) {
+            return response()->json(['message' => 'The class routine could not be built: none of the group\'s students has a class plan in this term.'], 422);
+        }
+        usort($sets, fn ($a, $b) => count($b['students']) <=> count($a['students']));
+        $routine = $builder->forStudent((int) $sets[0]['sample_student_id'], $termId);
+        abort_unless($routine, 404, 'No class routine for this group in this term.');
+
+        $name = ClassRoutineGroupPdf::fileName($routine);
+
+        return response($pdfs->bytes($routine), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$name.'"',
+            'X-Icp-Sets' => (string) count($sets),
+        ]);
+    }
+
     /** Email one student of the group their routine. */
     public function send(Request $request, ClassRoutineSender $sender)
     {

@@ -46,6 +46,7 @@ class ConnectTransactionController extends Controller
         return view('pages.reports.accounts.connection', [
             'title' => 'Site Reports - London Churchill College',
             'breadcrumbs' => [
+                ['label' => 'Reports', 'href' => route('reports')],
                 ['label' => 'Accounts Reports', 'href' => route('reports.accounts')],
                 ['label' => 'Transaction Connections', 'href' => 'javascript:void(0);']
             ],
