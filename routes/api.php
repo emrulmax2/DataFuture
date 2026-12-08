@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\HrVacancySyncController;
 use App\Http\Controllers\Api\RoomSyncController;
 use App\Http\Controllers\Api\VenueSyncController;
 use App\Http\Controllers\Api\StudentSearchController;
+use App\Http\Controllers\Api\SurveyPeopleController;
 use App\Http\Controllers\Api\UserSyncController;
 use App\Http\Controllers\Api\Student\AttendanceExcuseController;
 use App\Http\Controllers\Api\Student\DashboardController as ApiDashboardController;
@@ -109,6 +110,17 @@ Route::middleware(['client.credentials:sms.library-books.read', 'throttle:sms-sy
 Route::middleware(['client.credentials:sms.students.read', 'throttle:sms-sync'])
     ->withoutMiddleware('throttle:api')
     ->get('/students/search', [StudentSearchController::class, 'search']);
+
+/* People to invite, for LCC Survey: employees as HR Portal › All Employees
+   finds them, students as /student's Student Search and Group Search do, each
+   with one email address. Searched live, as staff fill in the form. */
+Route::middleware(['client.credentials:sms.survey-people.read', 'throttle:sms-sync'])->withoutMiddleware('throttle:api')->prefix('survey/people')->group(function () {
+    Route::get('/options', [SurveyPeopleController::class, 'options']);
+    Route::get('/groups', [SurveyPeopleController::class, 'groups']);
+    Route::get('/employees', [SurveyPeopleController::class, 'employees']);
+    Route::get('/students', [SurveyPeopleController::class, 'students']);
+    Route::get('/group-students', [SurveyPeopleController::class, 'groupStudents']);
+});
 
 /* One-off (and repeatable) export of the Budget Management data set, for the
    Operations rebuild of this module. */
