@@ -123,10 +123,13 @@
                         @endif
 
                         @if(in_array($class['state'], ['finished', 'live']))
-                            <div class="gl-feed {{ $class['feedGiven'] ? 'is-ok' : 'is-bad' }}">
+                            @php $glFeedTag = $class['feedUrl'] ? 'a' : 'div'; @endphp
+                            <{{ $glFeedTag }} class="gl-feed {{ $class['feedGiven'] ? 'is-ok' : 'is-bad' }} {{ $class['feedUrl'] ? 'is-link' : '' }}"
+                                @if($class['feedUrl']) href="{{ $class['feedUrl'] }}" target="_blank" rel="noopener" title="Open this class's attendance" @endif>
                                 <span class="gl-dot {{ $class['feedGiven'] ? 'is-green' : 'is-amber' }}"></span>
                                 {{ $class['feedGiven'] ? 'Attendance taken' : 'Attendance not taken' }}
-                            </div>
+                                @if($class['feedUrl'])<span class="gl-feed__date">↗</span>@endif
+                            </{{ $glFeedTag }}>
                         @endif
                     </div>
                 </div>
