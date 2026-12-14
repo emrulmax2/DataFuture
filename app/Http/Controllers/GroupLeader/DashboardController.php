@@ -579,6 +579,10 @@ class DashboardController extends Controller
                 'students' => count($activeIds),
                 'below60' => $below,
                 'attendance' => $summary['total'] > 0 ? (int) round($summary['percentage']) : null,
+                // The counts behind it, so the header can average over every
+                // register rather than average the rounded group figures.
+                'marks' => $summary['total'],
+                'attended' => $summary['present'] + $summary['late'] + $summary['excused'],
             ];
         }
 
