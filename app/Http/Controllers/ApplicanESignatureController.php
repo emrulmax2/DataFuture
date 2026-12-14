@@ -12,6 +12,7 @@ use App\Models\ApplicantESignature;
 use App\Models\ApplicantESignatureEvent;
 use App\Models\Option;
 use App\Models\ComonSmtp;
+use App\Services\Admission\ESignatureTask;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use PDF;
@@ -248,6 +249,9 @@ class ApplicanESignatureController extends Controller
             'event_type' => EsignEventType::FINALIZED->value,
             'event_description' => "{$applicant->users->email} finalized the sign request for the document",
         ]);
+
+        // The auto-assigned "Send E-Signature Request" task is done once the applicant has signed.
+        app(ESignatureTask::class)->completeOnSigning((int) $applicant->id);
 
         // The signed application form + audit trail PDFs go into the applicant's Uploads ("Other").
         StoreSignedApplicationDocuments::dispatch((int) $applicant->id);
