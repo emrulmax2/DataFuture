@@ -257,6 +257,8 @@
         <div class="modal-dialog">
             <form method="POST" action="{{ route('accounts.csv.store') }}" id="uploadCSVForm" enctype="multipart/form-data">
                 @csrf
+                {{-- The receipts go up in pieces before this form does (accounts-storage.js); this names that upload. --}}
+                <input type="hidden" name="receipt_upload" value="">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h2 class="acc-modal__title mr-auto">Upload CSV</h2>
@@ -288,10 +290,15 @@
                             <div class="acc-modal__drop">
                                 <span class="acc-modal__drop-icon"><i data-lucide="paperclip"></i></span>
                                 <div class="acc-modal__drop-body">
-                                    <input type="file" id="cto_receipts" name="cto_receipts[]" multiple value="" accept=".pdf">
+                                    <input type="file" id="cto_receipts" name="cto_receipts[]" multiple value="" accept=".zip,.pdf,.jpg,.jpeg,.png,.txt">
+                                    <div class="acc-modal__hint">The receipts .zip from Capital On Tap, or the files themselves (PDF, JPG, PNG, TXT)</div>
                                 </div>
                             </div>
                             <div class="acc__input-error error-cto_receipts text-danger mt-2">@error('cto_receipts.*'){{ $message }}@enderror</div>
+                            <div class="acc-modal__progress" data-cot-progress hidden>
+                                <div class="acc-modal__progress-track"><span data-cot-bar></span></div>
+                                <div class="acc-modal__hint" data-cot-status role="status" aria-live="polite"></div>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer">

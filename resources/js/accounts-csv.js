@@ -268,7 +268,11 @@ import TomSelect from "tom-select";
             $theBtn.attr('disabled', 'disabled');
             $theBtn.find('.theLoader').fadeIn();
 
-            let formData = new FormData();
+            // PHP reads 1,000 fields and 20 files a request and drops the rest, which could save a row without its
+            // amount, so the rows go in small batches.
+            const batchSize = 15;
+            let batches = [];
+            let formData = null;
             let validRowCount = 0;
             $('#csvTransTable tr.transaction_row').each(function (index) {
 
@@ -282,7 +286,12 @@ import TomSelect from "tom-select";
                 let exp_category = $theTr.find('.exp_category').val();
 
                 if((transaction_type == 1 || transaction_type == 0) && details_col != '' && (inc_category > 0 || exp_category > 0)){
+                    if(validRowCount % batchSize === 0){
+                        formData = new FormData();
+                        batches.push({ data: formData, rows: [] });
+                    }
                     validRowCount += 1;
+                    batches[batches.length - 1].rows.push($theTr);
 
                     // inputs
                     $theTr.find('input:not([type="file"]):not([type="checkbox"]):not(.dropdown-input)').each(function () {
@@ -321,39 +330,45 @@ import TomSelect from "tom-select";
             });
 
             if(validRowCount > 0){
-                axios({
-                    method: "post",
-                    url: route('accounts.csv.update.bulk'), 
-                    data: formData,
-                    headers: {
-                        'content-type': 'multipart/form-data',
-                        'X-CSRF-TOKEN' :  $('meta[name="csrf-token"]').attr('content')
-                    },
-                }).then(response => {
+                let savedCount = 0;
+                let redirect = 'NONE';
+                const showResult = (modal, name, title, message) => {
                     $theBtn.removeAttr('disabled');
                     $theBtn.find('.theLoader').fadeOut();
+                    $('#' + name + ' .' + name + 'Title').html(title);
+                    $('#' + name + ' .' + name + 'Desc').html(message);
+                    modal.show();
+                };
 
-                    successModal.show();
-                    document.getElementById('successModal').addEventListener('shown.tw.modal', function(event){
-                        $('#successModal .successModalTitle').html('Congratulations!');
-                        $('#successModal .successModalDesc').html(response.data.message);
-                        $('#successModal .successCloser').attr('data-action', 'RELOAD').attr('data-redirect', response.data.redirect);
-                    });
-
+                (async () => {
+                    for(const batch of batches){
+                        const response = await axios({
+                            method: "post",
+                            url: route('accounts.csv.update.bulk'),
+                            data: batch.data,
+                            headers: {
+                                'content-type': 'multipart/form-data',
+                                'X-CSRF-TOKEN' :  $('meta[name="csrf-token"]').attr('content')
+                            },
+                        });
+                        // Off the page as soon as they are saved, so trying again cannot save them twice.
+                        batch.rows.forEach(($row) => $row.remove());
+                        savedCount += batch.rows.length;
+                        redirect = response.data.redirect;
+                    }
+                })().then(() => {
+                    showResult(successModal, 'successModal', 'Congratulations!', savedCount + ' of ' + validRowCount + ' rows saved.');
                     setTimeout(function(){
                         successModal.hide();
-                        if(response.data.redirect != ''){
-                            window.location.reload();
+                        // The last row of a file takes the file with it, so there is no page to reload.
+                        if(redirect && redirect != 'NONE'){
+                            window.location.href = redirect;
                         }else{
-                            window.location.href = response.data.redirect;
+                            window.location.reload();
                         }
                     }, 2000);
-                }).catch(error => {
-                    $theBtn.removeAttr('disabled');
-                    $theBtn.find('.theLoader').fadeOut();
-                    if(error.response){
-                        console.log('error');
-                    }
+                }).catch(() => {
+                    showResult(warningModal, 'warningModal', 'Not everything was saved', savedCount + ' of ' + validRowCount + ' rows saved. Reload the page to see which are left, then save again.');
                 });
             }else{
                 $theBtn.removeAttr('disabled');

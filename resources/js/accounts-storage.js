@@ -751,14 +751,130 @@ var storageTransList = (function () {
             return fail("That file is larger than 20MB.");
         }
 
-        const receipts = document.getElementById("cto_receipts");
+        if (!document.getElementById("has_cto_receipts").checked) {
+            return; // a bank statement: the form posts as it is
+        }
 
-        if (document.getElementById("has_cto_receipts").checked && receipts && !receipts.files.length) {
-            e.preventDefault();
-            $(".error-cto_receipts").text("Add the receipt files, or turn COT Receipts Upload off.");
+        e.preventDefault();
+        const receipts = Array.from(document.getElementById("cto_receipts").files);
+        const $receiptErr = $(".error-cto_receipts").text("");
 
+        if (!receipts.length) {
+            $receiptErr.text("Add the receipts .zip, or turn COT Receipts Upload off.");
             return;
         }
+        const wrong = receipts.find((f) => !/\.(zip|pdf|jpe?g|png|txt)$/i.test(f.name));
+        if (wrong) {
+            $receiptErr.text(wrong.name + " is not a .zip, PDF, JPG, PNG or TXT file.");
+            return;
+        }
+        uploadCotStatement(this, file, receipts);
     });
+
+    /* Capital On Tap receipts: one ZIP of several hundred MB, or many files. PHP takes 20 files a request and
+       drops the rest, and a server refuses a request that size, so each file goes up in pieces
+       (accounts.csv.receipts.piece) and the form then posts with the upload's id. The CSV is checked first, so
+       one that cannot be used is answered before the long part. */
+    const COT_PIECE = 5 * 1024 * 1024;
+    let cotUploading = false;
+
+    // crypto.randomUUID is missing on plain http sites
+    const cotToken = () => {
+        const b = crypto.getRandomValues(new Uint8Array(16));
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        const h = Array.from(b, (n) => n.toString(16).padStart(2, "0")).join("");
+        return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
+    };
+
+    let cotAbort = null;
+
+    const cotPost = (name, data) =>
+        axios.post(route(name), data, { signal: cotAbort.signal, headers: { "X-CSRF-TOKEN": $('meta[name="csrf-token"]').attr("content"), Accept: "application/json" } });
+
+    async function cotPiece(data) {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                return (await cotPost("accounts.csv.receipts.piece", data)).data.have;
+            } catch (error) {
+                // An answer about the file itself will not change; a dropped connection or busy server may.
+                const status = error.response ? error.response.status : 0;
+                if (cotAbort.signal.aborted || attempt >= 4 || (status >= 400 && status < 500 && status !== 429)) throw error;
+                await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+            }
+        }
+    }
+
+    // Cancel stops an upload that is under way; what was sent is cleared by the server.
+    document.getElementById("uploadCSVModal").addEventListener("hide.tw.modal", () => cotAbort && cotAbort.abort());
+
+    async function uploadCotStatement(form, csv, receipts) {
+        if (cotUploading) return;
+        cotUploading = true;
+        cotAbort = new AbortController();
+
+        const $btn = $(form).find('button[type="submit"]');
+        const progress = form.querySelector("[data-cot-progress]");
+        const bar = form.querySelector("[data-cot-bar]");
+        const status = form.querySelector("[data-cot-status]");
+        const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+        const total = receipts.reduce((sum, f) => sum + f.size, 0);
+        const token = cotToken();
+        const leaving = (event) => { event.preventDefault(); event.returnValue = ""; };
+
+        $btn.prop("disabled", true).find("svg").last().show();
+        $(form).find("#csv_doc, #cto_receipts, #has_cto_receipts").css("pointer-events", "none");
+        progress.hidden = false;
+        progress.classList.remove("is-matching");
+        bar.style.width = "0%";
+        status.textContent = "Checking the CSV…";
+        window.addEventListener("beforeunload", leaving);
+
+        let onCsv = true;
+        try {
+            const check = new FormData();
+            check.append("csv_doc", csv);
+            await cotPost("accounts.csv.check", check);
+            onCsv = false;
+
+            let sent = 0;
+            for (const [index, receipt] of receipts.entries()) {
+                let offset = 0;
+                while (offset < receipt.size) {
+                    const piece = new FormData();
+                    piece.append("token", token);
+                    piece.append("index", index);
+                    piece.append("name", receipt.name);
+                    piece.append("offset", offset);
+                    piece.append("piece", receipt.slice(offset, offset + COT_PIECE), "piece");
+                    const have = await cotPiece(piece);
+                    if (cotAbort.signal.aborted) throw new Error("cancelled");
+                    sent += have - offset;
+                    offset = have;
+                    bar.style.width = (sent / total) * 100 + "%";
+                    status.textContent = "Uploading receipts: " + mb(sent) + " of " + mb(total) + " MB";
+                }
+            }
+
+            progress.classList.add("is-matching");
+            status.textContent = "Matching receipts to transactions. This can take a minute…";
+            form.querySelector('[name="receipt_upload"]').value = token;
+            document.getElementById("cto_receipts").disabled = true; // already on the server
+            window.removeEventListener("beforeunload", leaving);
+            form.submit();
+        } catch (error) {
+            const data = (error.response && error.response.data) || {};
+            const first = data.errors ? Object.values(data.errors)[0][0] : data.message;
+            const signedOut = error.response && [401, 419].includes(error.response.status);
+            $(onCsv ? ".error-csv_doc" : ".error-cto_receipts").text(
+                cotAbort.signal.aborted ? "" : signedOut ? "You have been signed out. Reload the page and sign in again." : (error.response && error.response.status === 422 && first) || "The upload did not finish. Please try again."
+            );
+            window.removeEventListener("beforeunload", leaving);
+            progress.hidden = true;
+            $btn.prop("disabled", false).find("svg").last().hide();
+            $(form).find("#csv_doc, #cto_receipts, #has_cto_receipts").css("pointer-events", "");
+            cotUploading = false;
+        }
+    }
 
 })()

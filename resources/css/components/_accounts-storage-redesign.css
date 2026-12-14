@@ -920,6 +920,39 @@
     margin-top: 7px;
 }
 
+/* Receipts going up in pieces, then being matched on the server. */
+.acc-modal__progress {
+    margin-top: 12px;
+}
+
+.acc-modal__progress-track {
+    background: var(--acc-accent-soft);
+    border-radius: 99px;
+    height: 8px;
+    overflow: hidden;
+}
+
+.acc-modal__progress-track span {
+    background: var(--acc-accent);
+    border-radius: inherit;
+    display: block;
+    height: 100%;
+    transition: width 0.2s ease;
+    width: 0;
+}
+
+.acc-modal__progress.is-matching .acc-modal__progress-track span {
+    animation: acc-cot-matching 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes acc-cot-matching {
+    to { opacity: 0.45; }
+}
+
+.acc-modal__progress .acc-modal__hint {
+    color: var(--acc-muted);
+}
+
 .acc-modal__switch {
     margin-top: 20px;
 }

@@ -46,7 +46,9 @@ class AccCsvUploadRequest extends FormRequest
                 endif;
             }],
             'cto_receipts' => ['nullable', 'array'],
-            'cto_receipts.*' => ['file', 'mimes:pdf'],
+            // Normally sent in pieces beforehand (accounts.csv.receipts.piece) and named here by their upload's id.
+            'cto_receipts.*' => ['file', 'mimes:zip,pdf,jpg,jpeg,png,txt'],
+            'receipt_upload' => ['nullable', 'uuid'],
         ];
     }
 
@@ -55,7 +57,7 @@ class AccCsvUploadRequest extends FormRequest
         return [
             'csv_doc.required' => 'Choose the CSV file exported from your bank.',
             'csv_doc.mimes' => 'That file could not be read as a CSV.',
-            'cto_receipts.*.mimes' => 'Receipts must be PDF files.',
+            'cto_receipts.*.mimes' => 'Receipts must be a .zip, or PDF, JPG, PNG or TXT files.',
         ];
     }
 

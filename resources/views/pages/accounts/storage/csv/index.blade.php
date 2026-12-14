@@ -59,6 +59,9 @@
                     @endif
                 </div>
                 <div class="p-5">
+                    @if(Session::has('cot_summary'))
+                        @include('pages.accounts.storage.csv.cot-summary', ['cot' => Session::get('cot_summary')])
+                    @endif
                     @if($csv_file_id > 0)
                     <div class="overflow-x-auto">
                         <table class="table table-bordered table-xsm" id="csvTransTable">
