@@ -3872,6 +3872,9 @@ Route::middleware('auth')->group(function() {
     Route::controller(AccCsvTransactionController::class)->group(function() {
         Route::get('accounts/csv/transactions/{bank}/{csv?}', 'index')->name('accounts.csv.transactions'); 
         Route::post('accounts/csv/store', 'csvStore')->name('accounts.csv.store'); 
+        // Capital On Tap receipts: the CSV checked first, then the receipts ZIP sent in pieces.
+        Route::post('accounts/csv/check', 'csvCheck')->name('accounts.csv.check');
+        Route::post('accounts/csv/receipts-piece', 'receiptsPiece')->name('accounts.csv.receipts.piece');
         Route::post('accounts/csv/update', 'csvUpdate')->name('accounts.csv.update'); 
         Route::post('accounts/csv/update-bulk', 'csvUpdateBulk')->name('accounts.csv.update.bulk'); 
     });

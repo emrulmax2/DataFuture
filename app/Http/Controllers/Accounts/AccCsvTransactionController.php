@@ -10,11 +10,16 @@ use App\Models\AccCategory;
 use App\Models\AccCsvFile;
 use App\Models\AccCsvTransaction;
 use App\Models\AccTransaction;
-use Carbon\Carbon;
-use Illuminate\Http\File;
+use App\Services\Accounts\CotReceiptException;
+use App\Services\Accounts\CotReceipts;
+use App\Services\Accounts\CotReceiptUpload;
+use App\Services\Accounts\CotStatement;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class AccCsvTransactionController extends Controller
 {
@@ -46,97 +51,213 @@ class AccCsvTransactionController extends Controller
     
     public function csvStore(AccCsvUploadRequest $request){
         $acc_bank_id = $request->acc_bank_id;
-        $has_cto_receipts = (isset($request->has_cto_receipts) && $request->has_cto_receipts == 1 ? true : false);
-        $files = $request->file('cto_receipts');
+        $csv_doc = $request->file('csv_doc');
+        $csvFileName = $this->csvFileName($csv_doc);
+        $back = redirect('/accounts/storage/transactions/'.$acc_bank_id);
 
-        if($request->hasFile('csv_doc')):
-            $csv_doc = $request->file('csv_doc');
-            $csvFileName = str_replace(' ', '_', $csv_doc->getClientOriginalName());
-            $csvTmpPath = $csv_doc->getPathname();
-
-            $existFiles = AccCsvFile::where('name', $csvFileName)->get()->count();
-            
-            if($existFiles > 0):
-                Session::flash('csv_error', '<strong>'.$csvFileName.'</strong> file aready exist in the system.'); 
-                return redirect('/accounts/storage/transactions/'.$acc_bank_id);
-            else:
-                //$csvData = array_map('str_getcsv', file($csvTmpPath));
-                $csvData = [];
-                $theCSVFile = fopen($csvTmpPath, 'r');
-                while (($line = fgetcsv($theCSVFile)) !== FALSE) {
-                    $csvData[] = $line;
-                }
-                fclose($theCSVFile);
-                //dd($csvData);
-                if(!empty($csvData) && count($csvData) > 0):
-                    $data = [];
-                    $data['acc_bank_id'] = $acc_bank_id;
-                    $data['name'] = $csvFileName;
-                    $data['has_cto_receipts'] = ($files ? 1 : 0);
-                    $data['created_by'] = auth()->user()->id;
-                    $accCsvFile = AccCsvFile::create($data);
-
-                    if($accCsvFile->id):
-                        $i = 1;
-                        $usedFiles = [];
-                        foreach($csvData as $row):
-                            if($i > 1):
-                                $has_receipt = false;
-                                if($has_cto_receipts):
-                                    $has_receipt = (isset($row['12']) && $row['12'] == 'Yes' ? true : false);
-                                    $transaction_type = 1;
-                                    $flow = $transaction_type;
-                                    $trans_amount = (isset($row[3]) && !empty($row[3]) ? str_replace('-', '', $row[3]) : '0.00');
-                                    $trans_date = (isset($row[0]) && !empty($row[0]) ? Carbon::createFromFormat('d/m/Y', $row[0])->format('Y-m-d') : null);
-                                    $description = (isset($row[6]) && !empty($row[6]) ? trim(str_replace(array('\\', "\0", "\n", "\r", "'", '"', "\x1a"), array(' ', ' ', ' ', ' ', "\\'", '\\"', ' '), $row[6])) : null);
-                                else:
-                                    $transaction_type = (isset($row[3]) && $row[3] >= 0 ? 0 : 1);
-                                    $flow = $transaction_type;
-                                    $trans_amount =  (isset($row[3]) && !empty($row[3]) ? str_replace('-', '', $row[3]) : '0.00');
-                                    $trans_date = (isset($row[0]) && !empty($row[0]) ? date('Y-m-d', strtotime($row[0])) : null);
-                                    $description = (isset($row[2]) && !empty($row[2]) ? trim(str_replace(array('\\', "\0", "\n", "\r", "'", '"', "\x1a"), array(' ', ' ', ' ', ' ', "\\'", '\\"', ' '), $row[2])) : null);
-                                endif;
-
-                                $data = [];
-                                $data['acc_csv_file_id'] = $accCsvFile->id;
-                                $data['trans_date'] = $trans_date;
-                                $data['description'] = $description;
-                                $data['amount'] = $trans_amount;
-                                $data['transaction_type'] = $transaction_type;
-                                $data['flow'] = $flow;
-                                $data['has_receipts'] = $has_receipt;
-                                $data['created_by'] = auth()->user()->id;
-
-                                $csvTrans = AccCsvTransaction::create($data);
-                                if($csvTrans->id && $has_cto_receipts && (isset($row['12']) && $row['12'] == 'Yes')):
-                                    $file = $this->matchReceiptFile($row, $files, $usedFiles);
-                                    if($file):
-                                        $documentName = $file->getClientOriginalName();
-                                        $path = $file->storeAs('public/receipts', $documentName, 'local');
-                                        $csvTrans->update(['cto_receipt_name' => $documentName]);
-                                    else:
-                                        $csvTrans->update(['cto_receipt_error' => 1]);
-                                    endif;
-                                endif;
-                            endif;
-                            $i++;
-                        endforeach;
-                        return redirect('accounts/csv/transactions/'.$acc_bank_id.'/'.$accCsvFile->id);
-                    else:
-                        Session::flash('csv_error', 'Something went wrong. Can not read the <strong>'.$csvFileName.'</strong> file.'); 
-                        return redirect('/accounts/storage/transactions/'.$acc_bank_id);
-                    endif;
-                else:
-                    Session::flash('csv_error', '<strong>'.$csvFileName.'</strong> does not have any transactions. Please upload a valid file.'); 
-                    return redirect('/accounts/storage/transactions/'.$acc_bank_id);
-                endif;
-            endif;
-        else:
-            Session::flash('csv_error', '<strong>Oops!</strong> Something went wrong. File does not found. Please upload a valid file.'); 
-            return redirect('/accounts/storage/transactions/'.$acc_bank_id);
+        if($request->boolean('has_cto_receipts')):
+            return $this->storeCotStatement($request, $csvFileName) ?? $back;
         endif;
+
+        if($this->csvExists($csvFileName)):
+            Session::flash('csv_error', '<strong>'.e($csvFileName).'</strong> file aready exist in the system.');
+            return $back;
+        endif;
+
+        $csvData = [];
+        $theCSVFile = fopen($csv_doc->getPathname(), 'r');
+        while (($line = fgetcsv($theCSVFile)) !== FALSE) {
+            $csvData[] = $line;
+        }
+        fclose($theCSVFile);
+
+        if(empty($csvData)):
+            Session::flash('csv_error', '<strong>'.e($csvFileName).'</strong> does not have any transactions. Please upload a valid file.');
+            return $back;
+        endif;
+
+        $accCsvFile = AccCsvFile::create([
+            'acc_bank_id' => $acc_bank_id,
+            'name' => $csvFileName,
+            'has_cto_receipts' => 0,
+            'created_by' => auth()->user()->id,
+        ]);
+
+        foreach(array_slice($csvData, 1) as $row):
+            $transaction_type = (isset($row[3]) && $row[3] >= 0 ? 0 : 1);
+            AccCsvTransaction::create([
+                'acc_csv_file_id' => $accCsvFile->id,
+                'trans_date' => (isset($row[0]) && !empty($row[0]) ? date('Y-m-d', strtotime($row[0])) : null),
+                'description' => (isset($row[2]) && !empty($row[2]) ? trim(str_replace(array('\\', "\0", "\n", "\r", "'", '"', "\x1a"), array(' ', ' ', ' ', ' ', "\\'", '\\"', ' '), $row[2])) : null),
+                'amount' => (isset($row[3]) && !empty($row[3]) ? str_replace('-', '', $row[3]) : '0.00'),
+                'transaction_type' => $transaction_type,
+                'flow' => $transaction_type,
+                'has_receipts' => false,
+                'created_by' => auth()->user()->id,
+            ]);
+        endforeach;
+
+        return redirect('accounts/csv/transactions/'.$acc_bank_id.'/'.$accCsvFile->id);
     }
 
+    /** Asked before the receipts are sent, so a CSV that cannot be used does not cost a long upload first. */
+    public function csvCheck(AccCsvUploadRequest $request){
+        $csvFileName = $this->csvFileName($request->file('csv_doc'));
+        if($this->csvExists($csvFileName)):
+            return response()->json(['message' => $csvFileName.' is already in the system.'], 422);
+        endif;
+
+        try {
+            $rows = CotStatement::rows($request->file('csv_doc')->getPathname());
+        } catch (CotReceiptException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return $rows ? response()->json(['rows' => count($rows)]) : response()->json(['message' => $csvFileName.' does not have any transactions.'], 422);
+    }
+
+    /** One piece of one receipts file (CotReceiptUpload). */
+    public function receiptsPiece(Request $request){
+        $request->validate([
+            'token' => 'required|uuid',
+            'index' => 'required|integer|min:0|max:'.(CotReceiptUpload::MAX_FILES - 1),
+            'name' => ['required', 'string', 'max:255', function ($attribute, $value, $fail) {
+                if(!in_array(strtolower(pathinfo($value, PATHINFO_EXTENSION)), CotReceiptUpload::EXTENSIONS, true)):
+                    $fail('Receipts must be a .zip, or PDF, JPG, PNG or TXT files.');
+                endif;
+            }],
+            'offset' => 'required|integer|min:0',
+            'piece' => 'required|file|max:6144',
+        ]);
+
+        try {
+            $have = (new CotReceiptUpload(auth()->id()))->append(strtolower($request->token), (int) $request->index, $request->name, (int) $request->offset, $request->file('piece')->getPathname());
+        } catch (CotReceiptException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['have' => $have]);
+    }
+
+    /** A Capital On Tap CSV with its receipts. Null when it could not be taken; the reason is flashed. */
+    private function storeCotStatement(AccCsvUploadRequest $request, string $csvFileName){
+        set_time_limit(900);
+        $bankId = (int) $request->acc_bank_id;
+        $token = strtolower($request->receipt_upload ?: (string) Str::uuid());
+        $upload = new CotReceiptUpload(auth()->id());
+        $receipts = null;
+
+        try {
+            if($this->csvExists($csvFileName)):
+                throw new CotReceiptException($csvFileName.' is already in the system.');
+            endif;
+
+            $rows = CotStatement::rows($request->file('csv_doc')->getPathname());
+            $receipts = new CotReceipts($upload->workDir($token));
+            foreach($upload->files($token) as $file):
+                $receipts->add($file['name'], $file['path']);
+            endforeach;
+            // Without JavaScript the files come with the form itself.
+            foreach($request->file('cto_receipts', []) as $file):
+                $receipts->add($file->getClientOriginalName(), $file->getPathname());
+            endforeach;
+            if($receipts->count() == 0):
+                throw new CotReceiptException('No Capital On Tap receipts were found in the files you chose. Choose the receipts .zip from the export.');
+            endif;
+
+            $recorded = CotStatement::recorded($rows, $bankId);
+            $rows = array_diff_key($rows, $recorded);
+            if(!$rows):
+                throw new CotReceiptException($csvFileName.' has no transactions that are not in the accounts already.');
+            endif;
+
+            $expecting = array_filter($rows, fn ($row) => $row['has_receipt']);
+            $match = $receipts->match($expecting);
+
+            [$accCsvFile, $saved] = DB::transaction(function () use ($bankId, $csvFileName, $rows) {
+                $accCsvFile = AccCsvFile::create(['acc_bank_id' => $bankId, 'name' => $csvFileName, 'has_cto_receipts' => 1, 'created_by' => auth()->id()]);
+                $saved = [];
+                foreach($rows as $i => $row):
+                    $saved[$i] = AccCsvTransaction::create([
+                        'acc_csv_file_id' => $accCsvFile->id,
+                        'trans_date' => $row['date'],
+                        'description' => $row['merchant'] ?: null,
+                        'amount' => $row['amount'],
+                        'transaction_type' => $row['type'],
+                        'flow' => $row['flow'],
+                        'has_receipts' => $row['has_receipt'],
+                        'cto_receipt_error' => $row['has_receipt'] ? 1 : null,
+                        'created_by' => auth()->id(),
+                    ]);
+                endforeach;
+
+                return [$accCsvFile, $saved];
+            });
+
+            // Every row waits as "missing" until its receipt is safely stored.
+            $folder = CotReceipts::folder($accCsvFile->id);
+            $attached = 0;
+            foreach($match['matched'] as $i => $key):
+                // A row sharing a receipt gets its own copy: saving a row moves its file out.
+                $copy = array_search($i, $match['shared'], true);
+                $name = $receipts->store($key, $folder, $copy === false ? '' : ' (copy '.($copy + 1).')');
+                if($name):
+                    $saved[$i]->update(['cto_receipt_name' => $name, 'cto_receipt_error' => null]);
+                    $attached++;
+                endif;
+            endforeach;
+
+            $line = fn ($i) => date('d/m/Y', strtotime((string) $rows[$i]['date'])).' · '.$rows[$i]['merchant'].' · £'.number_format($rows[$i]['amount'], 2);
+            $missing = array_filter(array_keys($expecting), fn ($i) => empty($saved[$i]->cto_receipt_name));
+            Session::flash('cot_summary', [
+                'attached' => $attached,
+                'expected' => count($expecting),
+                'missing' => array_values(array_map($line, $missing)),
+                'shared' => array_values(array_map($line, $match['shared'])),
+                'unused' => $match['unused'],
+                'ignored' => $receipts->ignored,
+                'recorded' => array_values($recorded),
+            ]);
+
+            return redirect('accounts/csv/transactions/'.$bankId.'/'.$accCsvFile->id);
+        } catch (CotReceiptException $e) {
+            Session::flash('csv_error', e($e->getMessage()));
+
+            return null;
+        } finally {
+            $receipts?->close();
+            $upload->delete($token);
+        }
+    }
+
+    private function csvFileName($csv_doc): string
+    {
+        return str_replace(' ', '_', $csv_doc->getClientOriginalName());
+    }
+
+    private function csvExists(string $name): bool
+    {
+        return AccCsvFile::where('name', $name)->exists();
+    }
+
+    /**
+     * Move a row's Capital On Tap receipt to the saved transaction. The local copy goes only once S3 has the file.
+     */
+    private function attachCotReceipt(AccTransaction $transaction, string $transactionCode, ?string $receiptName): void
+    {
+        $localPath = 'public/receipts/'.$receiptName;
+        if(empty($receiptName) || !Storage::disk('local')->exists($localPath)):
+            return;
+        endif;
+
+        $documentName = $transactionCode.'.'.strtolower(pathinfo($receiptName, PATHINFO_EXTENSION));
+        if(Storage::disk('s3')->put('public/transactions/'.$documentName, Storage::disk('local')->get($localPath))):
+            CotReceipts::forget($receiptName);
+            AccTransaction::where('id', $transaction->id)->update(['transaction_doc_name' => $documentName]);
+        else:
+            Log::error('Capital On Tap receipt could not be stored', ['transaction' => $transactionCode, 'receipt' => $localPath]);
+        endif;
+    }
 
     public function catTreeInc($id = 0, $type = 0){
         static $categs = array ();
@@ -246,22 +367,12 @@ class AccCsvTransactionController extends Controller
             $userUpdate = AccTransaction::where('id', $transaction->id)->update([
                 'transaction_doc_name' => $documentName,
             ]);
-        elseif(isset($csvFile->has_cto_receipts) && $csvFile->has_cto_receipts == 1 && $has_receipts && !empty($cto_receipt_name)):
-            $localPath = 'public/receipts/'.$cto_receipt_name;
-            if (Storage::disk('local')->exists($localPath)):
-                $existingFile = new File(storage_path('app/' . $localPath));
-                $newFileName = $transaction_code.'.'.$existingFile->getExtension();
-                
-                $fileContent = Storage::disk('local')->get($localPath);
-                $s3Path = 'public/transactions/' . $newFileName;
-                Storage::disk('s3')->put($s3Path, $fileContent);
-
-                Storage::disk('local')->delete($localPath);
-
-                $userUpdate = AccTransaction::where('id', $transaction->id)->update([
-                    'transaction_doc_name' => $newFileName,
-                ]);
+            // The uploaded document takes the matched receipt's place.
+            if($path && $cto_receipt_name):
+                CotReceipts::forget($cto_receipt_name);
             endif;
+        elseif(isset($csvFile->has_cto_receipts) && $csvFile->has_cto_receipts == 1 && $has_receipts && !empty($cto_receipt_name)):
+            $this->attachCotReceipt($transaction, $transaction_code, $cto_receipt_name);
         endif;
 
         $redirect = 'NONE';
@@ -307,99 +418,6 @@ class AccCsvTransactionController extends Controller
 
         return response()->json(['msg' => 'CSV transaction successfully inserted to transaction.', 'red' => $redirect], 200);
     }
-
-    public function matchReceiptFile(array $row, array $files, array &$usedFiles = []){
-        $bestMatch = null;
-        $bestScore = 0;
-
-        $dateRaw     = $row[0] ?? null;
-        $description = $row[6] ?? $row[2] ?? '';
-        $amount      = (float) ($row[3] ?? 0);
-        $cardLast4   = (string) ($row[7] ?? '');
-
-        $normalizedDesc = $this->normalizeDescription($description);
-        $date = $this->normalizeDate($dateRaw);
-
-        foreach ($files as $file) {
-            $originalName = $file->getClientOriginalName();
-            if (in_array($originalName, $usedFiles)) {
-                continue;
-            }
-
-            $filename = $originalName; // keep original (case-sensitive not needed)
-            $score = 0;
-
-            // 1. Date match (VERY IMPORTANT)
-            if ($date && str_contains($filename, $date)) {
-                $score += 4;
-            }
-
-            // 2. Description match
-            if (str_contains($filename, $normalizedDesc)) {
-                $score += 3;
-            }
-
-            // 3. Amount match (handle £ and decimals)
-            if (preg_match('/£\s*' . number_format($amount, 2, '.', '') . '/', $filename)) {
-                $score += 4;
-            }
-
-            // fallback: match integer amount
-            elseif (str_contains($filename, (string) (int) $amount)) {
-                $score += 2;
-            }
-
-            // 4. Card match
-            if ($cardLast4 && str_contains($filename, $cardLast4)) {
-                $score += 1;
-            }
-
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $bestMatch = $file;
-            }
-        }
-
-        if ($bestScore >= 5 && $bestMatch) {
-            $usedFiles[] = $bestMatch->getClientOriginalName();
-            return $bestMatch;
-        }
-
-        return null;
-    }
-
-    public function normalizeDescription($text){
-        // Remove unwanted symbols but KEEP dot
-        $text = preg_replace('/[^A-Za-z0-9\.]/', '', $text);
-
-        return $text;
-    }
-
-    public function normalizeDate($date){
-        try {
-            return \Carbon\Carbon::createFromFormat('j/n/y', $date)->format('d-m-Y');
-        } catch (\Exception $e) {
-            try {
-                return \Carbon\Carbon::createFromFormat('d/m/Y', $date)->format('d-m-Y');
-            } catch (\Exception $e) {
-                return null;
-            }
-        }
-    }
-
-    public function matchByWords($desc, $filename){
-        $words = explode(' ', strtolower($desc));
-        $score = 0;
-
-        foreach ($words as $word) {
-            if (strlen($word) > 2 && str_contains($filename, $word)) {
-                $score += 1;
-            }
-        }
-
-        return $score;
-    }
-
 
     public function csvUpdateBulk(Request $request){
         $updateRowCount = 0;
@@ -473,22 +491,12 @@ class AccCsvTransactionController extends Controller
                     $userUpdate = AccTransaction::where('id', $transaction->id)->update([
                         'transaction_doc_name' => $documentName,
                     ]);
-                elseif(isset($csvFile->has_cto_receipts) && $csvFile->has_cto_receipts == 1 && $has_receipts && !empty($cto_receipt_name)):
-                    $localPath = 'public/receipts/'.$cto_receipt_name;
-                    if (Storage::disk('local')->exists($localPath)):
-                        $existingFile = new File(storage_path('app/' . $localPath));
-                        $newFileName = $transaction_code.'.'.$existingFile->getExtension();
-                        
-                        $fileContent = Storage::disk('local')->get($localPath);
-                        $s3Path = 'public/transactions/' . $newFileName;
-                        Storage::disk('s3')->put($s3Path, $fileContent);
-
-                        Storage::disk('local')->delete($localPath);
-
-                        $userUpdate = AccTransaction::where('id', $transaction->id)->update([
-                            'transaction_doc_name' => $newFileName,
-                        ]);
+                    // The uploaded document takes the matched receipt's place.
+                    if($path && $cto_receipt_name):
+                        CotReceipts::forget($cto_receipt_name);
                     endif;
+                elseif(isset($csvFile->has_cto_receipts) && $csvFile->has_cto_receipts == 1 && $has_receipts && !empty($cto_receipt_name)):
+                    $this->attachCotReceipt($transaction, $transaction_code, $cto_receipt_name);
                 endif;
 
                 if($transaction->id):
@@ -524,7 +532,7 @@ class AccCsvTransactionController extends Controller
                     endif;
                 endif;
 
-                if($transaction->id && isset($request->isassets) && $request->isassets == 1):
+                if($transaction->id && isset($row['isassets']) && $row['isassets'] == 1):
                     AccAssetRegister::create([
                         'acc_transaction_id' => $transaction->id,
                         'description' => null,
