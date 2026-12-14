@@ -5,7 +5,7 @@
     $classEnded = isset($attendanceInfo->end_time) && $attendanceInfo->end_time != null;
     $canEditAttendance = !$classEnded || ($data['feed_given'] != 1 && $data['feed_count'] == 0) || (isset(auth()->user()->priv()['edit_attendance']) && auth()->user()->priv()['edit_attendance'] == 1);
     $studentTotal = $data['assignStudentList']->count();
-    $backUrl = $type == 1 ? route('pt.dashboard') : ($type == 2 ? route('tutor-dashboard.plan.module.show', $data['plan_id']) : ($type == 3 ? route('dashboard') : route('tutor-dashboard.show.new')));
+    $backUrl = $type == 1 ? route('pt.dashboard') : ($type == 2 ? route('tutor-dashboard.plan.module.show', $data['plan_id']) : ($type == 3 ? route('dashboard') : ($type == 4 ? route('gl.dashboard.group', [$data['plan']->group_id, 'term' => $data['plan']->term_declaration_id]) : route('tutor-dashboard.show.new'))));
     $teacherLabel = $data['tutor_id'] > 0 ? 'Tutor' : ($data['personal_tutor_id'] > 0 ? 'Personal Tutor' : 'Tutor');
     $teacherName = $data['tutor_id'] > 0 ? $data['tutor'] : ($data['personal_tutor_id'] > 0 ? $data['personal_tutor'] : 'Unknown');
     $startedAt = isset($attendanceInfo->start_time) ? date('h:i A', strtotime($attendanceInfo->start_time)) : $data['start_time'];

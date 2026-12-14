@@ -409,8 +409,12 @@ body.gl-dashboard-body .content.content--top-nav::before {
 .gl-kpis {
     display: grid;
     gap: 16px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
 }
+
+/* Five cards: three on the first row, two wider ones beneath. */
+.gl-kpis > .gl-kpi { grid-column: span 2; }
+.gl-kpis > .gl-kpi:nth-child(n+4) { grid-column: span 3; }
 
 .gl-kpi {
     background: var(--gl-surface);
@@ -1235,6 +1239,22 @@ body.gl-dashboard-body .content.content--top-nav::before {
 .gl-feed.is-ok  { background: #ecfdf5; color: var(--gl-green-ink); }
 .gl-feed.is-bad { background: #fffbeb; color: var(--gl-amber-ink); }
 
+/* The chip opens the register it reports on. */
+a.gl-feed.is-link {
+    cursor: pointer;
+    text-decoration: none;
+}
+
+a.gl-feed.is-link:hover,
+a.gl-feed.is-link:focus-visible {
+    box-shadow: 0 0 0 1px currentColor;
+}
+
+.gl-feed__date {
+    font-weight: 400;
+    opacity: .8;
+}
+
 /* ============================================================== drawer */
 
 .gl-drawer {
@@ -1595,6 +1615,9 @@ body.gl-dashboard-body .content.content--top-nav::before {
     .gl-groups {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+
+    .gl-kpis > .gl-kpi,
+    .gl-kpis > .gl-kpi:nth-child(n+4) { grid-column: auto; }
 
     .gl-grid,
     .gl-staff {
