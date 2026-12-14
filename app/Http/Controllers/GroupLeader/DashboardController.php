@@ -17,6 +17,9 @@ use App\Models\Result;
 use App\Models\Student;
 use App\Models\TermDeclaration;
 use App\Models\User;
+use App\Services\PassRate;
+use App\Services\Reports\AwardRate;
+use App\Services\Reports\TermRetention;
 use App\Services\StudentResultSummary;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -838,6 +841,19 @@ class DashboardController extends Controller
         return (string) ($plan->class_type ?: ($plan->creations->class_type ?? ''));
     }
 
+    /**
+     * The attendance feed page for one session.
+     *
+     * The trailing 4 is the "opened from the Group Leader dashboard" marker the
+     * feed page uses to send its Back button here. The feed page itself decides
+     * whether the register can be edited, so a leader without edit rights only
+     * reads it.
+     */
+    private function feedUrl($plan, $sessionId): string
+    {
+        return route('tutor-dashboard.attendance', [$plan->tutor_id > 0 ? $plan->tutor_id : auth()->id(), $sessionId, 4]);
+    }
+
     private function isTheory(?string $type): bool
     {
         return strtolower(trim((string) $type)) === 'theory';
@@ -1101,25 +1117,19 @@ class DashboardController extends Controller
      * ------------------------------------------------------------------ */
 
     /**
-     * The three KPI cards.
+     * The five KPI cards.
      *
-     * `completion` is the share of students on track on both counts at once —
-     * the figure that says how many will finish, which neither average shows
-     * on its own.
+     * Attendance and submission are the group's live figures. Pass rate is
+     * measured against the same expected submissions as the submission card;
+     * continuation and completion are measured against the group's registered
+     * students (see registeredFigures()).
      */
     private function kpis(array $students, array $planIds): array
     {
         $summary = $this->attendanceSummary($planIds);
         $subs = $this->termSubmissionRate($planIds, array_column($students, 'id'));
-
-        // Every module on the Results tab completed, compared on the counts
-        // rather than the rounded percentage: 199/200 rounds to 100% but still
-        // has a module outstanding. A student with no results yet has nothing
-        // outstanding, so they are not held back by it.
-        $onTrack = array_filter($students, function ($s) {
-            return $s['attendance'] !== null && $s['attendance'] > 80
-                && ($s['due'] === 0 || $s['submitted'] >= $s['due']);
-        });
+        $pass = $this->termPassRate($planIds, array_column($students, 'id'), $subs['handedIn']);
+        $registered = $this->registeredFigures($planIds);
 
         return [
             'attendance' => $summary['total'] > 0 ? (int) round($summary['percentage']) : null,
@@ -1127,8 +1137,105 @@ class DashboardController extends Controller
             'belowRisk' => count(array_filter($students, fn ($s) => $s['attendance'] !== null && $s['attendance'] < self::AT_RISK)),
             'submission' => $subs['rate'],
             'submissionOutstanding' => $subs['outstanding'],
-            'completion' => count($students) > 0 ? (int) round(count($onTrack) * 100 / count($students)) : null,
+            'pass' => $pass['rate'],
+            'passed' => $pass['passed'],
+            'passExpected' => $pass['expected'],
+            'registered' => $registered['registered'],
+            'continuation' => $registered['continuationRate'],
+            'left' => $registered['left'],
+            'completion' => $registered['completionRate'],
+            'completed' => $registered['completed'],
         ];
+    }
+
+    /**
+     * Continuation and completion, both out of the group's registered students.
+     *
+     * Registered means an awarding body reference on an active course
+     * relation — the same test the Intake Performance reports use. Unlike the
+     * rest of this screen, students who have left stay in the count: a rate
+     * that drops the people who left would read 100% for every group.
+     *
+     *   continuation = (registered − left) / registered
+     *   completion   = registered whose course is completed / registered
+     *
+     * "Left" is TermRetention::DROPPED and "completed" is
+     * AwardRate::COMPLETED_STATUSES, so the figures follow the college's
+     * own reports. Continuation is the position so far, not the intake
+     * report's 380-day window, which would leave a running group with no rate.
+     */
+    private function registeredFigures(array $planIds): array
+    {
+        $blank = ['registered' => 0, 'left' => 0, 'completed' => 0, 'continuationRate' => null, 'completionRate' => null];
+
+        if (empty($planIds)) {
+            return $blank;
+        }
+
+        $assigned = DB::table('assigns')->whereIn('plan_id', $planIds)->whereNull('deleted_at')
+            ->pluck('student_id')->unique()->values()->toArray();
+
+        if (empty($assigned)) {
+            return $blank;
+        }
+
+        $registered = DB::table('student_awarding_body_details as abd')
+            ->join('student_course_relations as rel', 'rel.id', '=', 'abd.student_course_relation_id')
+            ->whereIn('abd.student_id', $assigned)
+            ->where('rel.active', 1)
+            ->whereNotNull('abd.reference')
+            ->whereNull('abd.deleted_at')
+            ->pluck('abd.student_id')->unique()->values()->toArray();
+
+        if (empty($registered)) {
+            return $blank;
+        }
+
+        $statuses = DB::table('students')->whereIn('id', $registered)->pluck('status_id')->map(fn ($id) => (int) $id);
+
+        $total = count($registered);
+        $left = $statuses->filter(fn ($id) => in_array($id, TermRetention::DROPPED, true))->count();
+        $completed = $statuses->filter(fn ($id) => in_array($id, AwardRate::COMPLETED_STATUSES, true))->count();
+
+        return [
+            'registered' => $total,
+            'left' => $left,
+            'completed' => $completed,
+            'continuationRate' => (int) round(($total - $left) * 100 / $total),
+            'completionRate' => (int) round($completed * 100 / $total),
+        ];
+    }
+
+    /**
+     * The pass rate card: modules passed over modules expected.
+     *
+     * "Expected" is exactly the submission card's denominator — every Theory
+     * module owed by every student — so the two cards read as a pair. A pass is
+     * Pass, Merit, Distinction or Unclassified/Compensated (PassRate::GRADE_CODES),
+     * counted once per module, and only once the grade is published.
+     *
+     * Null until any work has been handed in: before the first results are
+     * published 0% would read as every student failing.
+     */
+    private function termPassRate(array $planIds, array $studentIds, int $handedIn): array
+    {
+        $blank = ['rate' => null, 'passed' => 0, 'expected' => 0];
+
+        if ($handedIn <= 0 || empty($planIds) || empty($studentIds)) {
+            return $blank;
+        }
+
+        $passIds = DB::table('grades')->whereIn(DB::raw('TRIM(code)'), PassRate::GRADE_CODES)
+            ->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+
+        $subs = $this->studentSubmissions($this->theoryModulePlanIds($planIds), $studentIds, $passIds);
+
+        $expected = array_sum($subs['due']);
+        $passed = array_sum($subs['byStudent']);
+
+        return $expected > 0
+            ? ['rate' => (int) round($passed * 100 / $expected), 'passed' => $passed, 'expected' => $expected]
+            : $blank;
     }
 
     /**
@@ -1154,7 +1261,7 @@ class DashboardController extends Controller
      */
     private function termSubmissionRate(array $planIds, array $studentIds): array
     {
-        $blank = ['rate' => null, 'outstanding' => 0];
+        $blank = ['rate' => null, 'outstanding' => 0, 'handedIn' => 0];
 
         if (empty($planIds) || empty($studentIds)) {
             return $blank;
@@ -1190,7 +1297,7 @@ class DashboardController extends Controller
         }
 
         return $due > 0
-            ? ['rate' => (int) round($done * 100 / $due), 'outstanding' => $outstanding]
+            ? ['rate' => (int) round($done * 100 / $due), 'outstanding' => $outstanding, 'handedIn' => $done]
             : $blank;
     }
 
@@ -1372,6 +1479,12 @@ class DashboardController extends Controller
             $hasAssessment = in_array($plan->id, $submissions['plansWithAssessment']);
             $submitted = $submissions['byPlan'][$plan->id] ?? 0;
 
+            // The register most recently taken, so the leader can open it.
+            // Dates are compared raw: the model reformats them on read.
+            $latestFed = $planSessions->filter(fn ($session) => (int) $session->feed_given === 1)
+                ->sortByDesc(fn ($session) => $session->getRawOriginal('date').sprintf('%010d', $session->id))
+                ->first();
+
             $rows[] = [
                 'id' => $plan->id,
                 'code' => $plan->id.(isset($plan->tutorial->id) ? '–'.$plan->tutorial->id : ''),
@@ -1383,6 +1496,8 @@ class DashboardController extends Controller
                 'planned' => $planSessions->count(),
                 // A plan with no generated dates has not been built out yet.
                 'planCreated' => $planSessions->count() > 0,
+                'latestFeedUrl' => $latestFed ? $this->feedUrl($plan, $latestFed->id) : null,
+                'latestFeedDate' => $latestFed ? date('d M Y', strtotime($latestFed->getRawOriginal('date'))) : null,
                 'attendanceGaps' => $planSessions->where('status', 'Completed')->filter(function ($session) {
                     return (int) $session->feed_given !== 1;
                 })->count(),
@@ -1659,6 +1774,7 @@ class DashboardController extends Controller
                 'end' => $ended,
                 'state' => $state,
                 'feedGiven' => ((int) $session->feed_given === 1),
+                'feedUrl' => ((int) $session->feed_given === 1) ? $this->feedUrl($plan, $session->id) : null,
             ];
         }
 

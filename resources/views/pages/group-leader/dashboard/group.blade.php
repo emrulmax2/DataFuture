@@ -72,7 +72,11 @@
             @php
                 $glAttTone = GL::tone($kpis['attendance']);
                 $glSubTone = GL::tone($kpis['submission'], 90, 80);
-                $glCompTone = GL::tone($kpis['completion'], 90, 80);
+                $glPassTone = GL::tone($kpis['pass']);
+                $glContTone = GL::tone($kpis['continuation']);
+                // Nobody has completed yet: a running course, not a failing one.
+                $glCompInProgress = ($kpis['completed'] ?? 0) === 0;
+                $glCompTone = $glCompInProgress ? 'grey' : GL::tone($kpis['completion']);
             @endphp
 
             <div class="gl-kpis">
@@ -115,8 +119,40 @@
 
                 <div class="gl-kpi">
                     <div class="gl-kpi__head">
-                        <span class="gl-kpi__label">Completion (on track)</span>
-                        <span class="gl-kpi__flag is-{{ $glCompTone }}"><span class="gl-dot is-{{ $glCompTone }}"></span>{{ GL::flag($glCompTone) }}</span>
+                        <span class="gl-kpi__label">Pass rate</span>
+                        <span class="gl-kpi__flag is-{{ $glPassTone }}"><span class="gl-dot is-{{ $glPassTone }}"></span>{{ GL::flag($glPassTone) }}</span>
+                    </div>
+                    <div class="gl-kpi__value">
+                        <span class="gl-kpi__number">{{ $kpis['pass'] ?? '—' }}</span>
+                        @if($kpis['pass'] !== null)<span class="gl-kpi__unit">%</span>@endif
+                    </div>
+                    <div class="gl-kpi__track"><span class="gl-bar is-{{ $glPassTone }}" style="width: {{ min(100, max(0, (int) $kpis['pass'])) }}%;"></span></div>
+                    <div class="gl-kpi__foot">
+                        <span>Of expected submissions</span>
+                        <span>{{ $kpis['pass'] === null ? 'No results published yet' : $kpis['passed'].' of '.$kpis['passExpected'].' passed' }}</span>
+                    </div>
+                </div>
+
+                <div class="gl-kpi">
+                    <div class="gl-kpi__head">
+                        <span class="gl-kpi__label">Continuation rate</span>
+                        <span class="gl-kpi__flag is-{{ $glContTone }}"><span class="gl-dot is-{{ $glContTone }}"></span>{{ GL::flag($glContTone) }}</span>
+                    </div>
+                    <div class="gl-kpi__value">
+                        <span class="gl-kpi__number">{{ $kpis['continuation'] ?? '—' }}</span>
+                        @if($kpis['continuation'] !== null)<span class="gl-kpi__unit">%</span>@endif
+                    </div>
+                    <div class="gl-kpi__track"><span class="gl-bar is-{{ $glContTone }}" style="width: {{ min(100, max(0, (int) $kpis['continuation'])) }}%;"></span></div>
+                    <div class="gl-kpi__foot">
+                        <span>Of registered students</span>
+                        <span>{{ $kpis['registered'] > 0 ? $kpis['left'].' of '.$kpis['registered'].' left' : 'No registered students' }}</span>
+                    </div>
+                </div>
+
+                <div class="gl-kpi">
+                    <div class="gl-kpi__head">
+                        <span class="gl-kpi__label">Completion rate</span>
+                        <span class="gl-kpi__flag is-{{ $glCompTone }}"><span class="gl-dot is-{{ $glCompTone }}"></span>{{ $glCompInProgress ? 'In progress' : GL::flag($glCompTone) }}</span>
                     </div>
                     <div class="gl-kpi__value">
                         <span class="gl-kpi__number">{{ $kpis['completion'] ?? '—' }}</span>
@@ -124,8 +160,8 @@
                     </div>
                     <div class="gl-kpi__track"><span class="gl-bar is-{{ $glCompTone }}" style="width: {{ min(100, max(0, (int) $kpis['completion'])) }}%;"></span></div>
                     <div class="gl-kpi__foot">
-                        <span>Target 90%</span>
-                        <span>att &gt;80% &amp; subs 100%</span>
+                        <span>Of registered students</span>
+                        <span>{{ $kpis['registered'] > 0 ? $kpis['completed'].' of '.$kpis['registered'].' completed' : 'No registered students' }}</span>
                     </div>
                 </div>
             </div>
@@ -239,10 +275,13 @@
                                                     <span class="gl-dot {{ $module['planCreated'] ? 'is-green' : 'is-amber' }}"></span>
                                                     {{ $module['planCreated'] ? 'Plan set' : 'No plan' }}
                                                 </span>
-                                                <span class="gl-feed {{ $module['attendanceGaps'] === 0 ? 'is-ok' : 'is-bad' }}" style="margin-top:0;">
+                                                @php $glFeedTag = $module['latestFeedUrl'] ? 'a' : 'span'; @endphp
+                                                <{{ $glFeedTag }} class="gl-feed {{ $module['attendanceGaps'] === 0 ? 'is-ok' : 'is-bad' }} {{ $module['latestFeedUrl'] ? 'is-link' : '' }}" style="margin-top:0;"
+                                                    @if($module['latestFeedUrl']) href="{{ $module['latestFeedUrl'] }}" target="_blank" rel="noopener" title="Open the attendance taken on {{ $module['latestFeedDate'] }}" @endif>
                                                     <span class="gl-dot {{ $module['attendanceGaps'] === 0 ? 'is-green' : 'is-amber' }}"></span>
                                                     {{ $module['attendanceGaps'] === 0 ? 'Attendance taken' : $module['attendanceGaps'].' not taken' }}
-                                                </span>
+                                                    @if($module['latestFeedUrl'])<span class="gl-feed__date">· {{ $module['latestFeedDate'] }} ↗</span>@endif
+                                                </{{ $glFeedTag }}>
                                             </div>
                                         </td>
                                     </tr>
