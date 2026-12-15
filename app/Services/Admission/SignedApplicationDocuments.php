@@ -33,7 +33,7 @@ class SignedApplicationDocuments
     public const FORM_NAME = 'Signed Application Form';
     public const AUDIT_NAME = 'Signed Application Form Audit Trail';
 
-    /** @return array{stored: string[], skipped: string[]} */
+    /** @return array{stored: string[], skipped: string[], attached?: int[]} */
     public function store(int $applicantId): array
     {
         $applicant = Applicant::find($applicantId);
@@ -44,24 +44,20 @@ class SignedApplicationDocuments
 
         $disk = ApplicantDocumentDisk::name();
         $setting = DocumentSettings::where('name', self::TYPE_NAME)->first();
-        $typeName = $setting->name ?? self::TYPE_NAME;
-        // this signature = the applicant's latest "finalized" event (signed_date is a date only)
-        $since = ApplicantESignatureEvent::where('applicant_id', $applicantId)->where('user_type', 'applicant')
-            ->where('event_type', EsignEventType::FINALIZED->value)->max('created_at') ?: $esign->updated_at;
+        $existing = $this->existing($applicantId);
         $result = ['stored' => [], 'skipped' => []];
+        $documentIds = [];
 
         $builders = [
             self::FORM_NAME => fn () => app(ApplicantProfilePrintController::class)->buildPdf($applicantId),
             self::AUDIT_NAME => fn () => app(ApplicanESignatureController::class)->auditPdf($applicantId),
         ];
         foreach ($builders as $label => $build) {
-            $display = $typeName.' - '.$label;
-            $already = ApplicantDocument::where('applicant_id', $applicantId)
-                ->where('display_file_name', $display)
-                ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
-                ->exists();
+            $display = $this->displayName($label);
+            $already = $existing[$display] ?? null;
             if ($already) {
                 $result['skipped'][] = $display;
+                $documentIds[] = (int) $already;
                 continue;
             }
 
@@ -72,7 +68,7 @@ class SignedApplicationDocuments
                 throw new RuntimeException('Could not write '.$file.' to the '.$disk.' disk.');
             }
             try {
-                ApplicantDocument::create([
+                $document = ApplicantDocument::create([
                     'applicant_id' => $applicantId,
                     'document_setting_id' => $setting->id ?? 0,
                     'hard_copy_check' => 0,
@@ -88,12 +84,47 @@ class SignedApplicationDocuments
                 throw $e;
             }
             $result['stored'][] = $display;
+            $documentIds[] = (int) $document->id;
         }
+
+        // shown in the uploads of the auto-assigned "Send E-Signature Request" task (user, 15 Dec 2026)
+        $result['attached'] = app(ESignatureTask::class)->attachDocuments($applicantId, $documentIds);
 
         if ($result['stored']) {
             Log::info('[E-Signature] Signed application documents stored for applicant #'.$applicantId.'.', $result + ['disk' => $disk]);
         }
 
         return $result;
+    }
+
+    /**
+     * The two documents already stored for the applicant's current signature, by display name
+     * (null = not stored yet).
+     *
+     * @return array<string, int|null>
+     */
+    public function existing(int $applicantId): array
+    {
+        $esign = ApplicantESignature::where('applicant_id', $applicantId)->first();
+        // this signature = the applicant's latest "finalized" event (signed_date is a date only)
+        $since = ApplicantESignatureEvent::where('applicant_id', $applicantId)->where('user_type', 'applicant')
+            ->where('event_type', EsignEventType::FINALIZED->value)->max('created_at') ?: $esign?->updated_at;
+        $found = [];
+        foreach ([self::FORM_NAME, self::AUDIT_NAME] as $label) {
+            $display = $this->displayName($label);
+            $id = ApplicantDocument::where('applicant_id', $applicantId)
+                ->where('display_file_name', $display)
+                ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
+                ->orderByDesc('id')
+                ->value('id');
+            $found[$display] = $id ? (int) $id : null;
+        }
+
+        return $found;
+    }
+
+    private function displayName(string $label): string
+    {
+        return (DocumentSettings::where('name', self::TYPE_NAME)->value('name') ?? self::TYPE_NAME).' - '.$label;
     }
 }
