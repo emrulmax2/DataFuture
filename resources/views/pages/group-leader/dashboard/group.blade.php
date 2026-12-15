@@ -75,7 +75,7 @@
                 $glPassTone = GL::tone($kpis['pass']);
                 // Not due yet is a date, not a failing rate: grey, like no data.
                 $glContTone = GL::tone($kpis['continuation']);
-                // Nobody has completed yet: a running course, not a failing one.
+                // Nothing completed yet: a running course, not a failing one.
                 $glCompInProgress = ($kpis['completed'] ?? 0) === 0;
                 $glCompTone = $glCompInProgress ? 'grey' : GL::tone($kpis['completion']);
             @endphp
@@ -187,7 +187,7 @@
                 </div>
                 <div class="gl-kpi">
                     <div class="gl-kpi__head">
-                        <span class="gl-kpi__label">Completion rate</span>
+                        <span class="gl-kpi__label">Completion (on track)</span>
                         <span class="gl-kpi__flag is-{{ $glCompTone }}"><span class="gl-dot is-{{ $glCompTone }}"></span>{{ $glCompInProgress ? 'In progress' : GL::flag($glCompTone) }}</span>
                     </div>
                     <div class="gl-kpi__value">
@@ -196,8 +196,8 @@
                     </div>
                     <div class="gl-kpi__track"><span class="gl-bar is-{{ $glCompTone }}" style="width: {{ min(100, max(0, (int) $kpis['completion'])) }}%;"></span></div>
                     <div class="gl-kpi__foot">
-                        <span>Of registered students</span>
-                        <span>{{ $kpis['registered'] > 0 ? $kpis['completed'].' of '.$kpis['registered'].' completed' : 'No registered students' }}</span>
+                        <span>Units passed (P, M, D)</span>
+                        <span>{{ $kpis['completionAssigned'] > 0 ? $kpis['completed'].' of '.$kpis['completionAssigned'].' units' : 'No units assigned' }}</span>
                     </div>
                 </div>
             </div>
