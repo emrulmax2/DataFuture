@@ -22,6 +22,10 @@
     $routeUrl = function ($name, $fallback = 'javascript:void(0);') {
         return \Illuminate\Support\Facades\Route::has($name) ? route($name) : $fallback;
     };
+    // Same entries as the global header: TopMenu leaves out what the user's privileges don't allow.
+    $accountMenu = \App\Main\TopMenu::menu();
+    $accountStudentMenu = $accountMenu['students']['sub_menu'] ?? [];
+    $accountStudentFirst = $accountStudentMenu ? reset($accountStudentMenu) : null;
 @endphp
 
 <header class="my-account-topbar">
@@ -102,25 +106,37 @@
             <i data-lucide="home"></i>
             Dashboard
         </a>
-        <a href="{{ $routeUrl('course.management') }}">
-            <i data-lucide="book-open"></i>
-            Courses Management
-        </a>
-        <div class="my-account-main-nav__group">
-            <a href="{{ $routeUrl('student') }}">
-                <i data-lucide="users"></i>
-                Student Management
-                <i data-lucide="chevron-down" class="my-account-main-nav__chev"></i>
+        @if(isset($accountMenu['course.management']))
+            <a href="{{ $routeUrl('course.management') }}">
+                <i data-lucide="book-open"></i>
+                Courses Management
             </a>
-            <div class="my-account-main-nav-menu">
-                <a href="{{ $routeUrl('admission') }}"><i data-lucide="file-plus-2"></i> Admission</a>
-                <a href="{{ $routeUrl('student') }}"><i data-lucide="radio"></i> Live</a>
-                <a href="{{ $routeUrl('agent.management') }}"><i data-lucide="headphones"></i> Agent Management</a>
+        @endif
+        @if($accountStudentMenu)
+            <div class="my-account-main-nav__group">
+                <a href="{{ $routeUrl($accountStudentFirst['route_name']) }}">
+                    <i data-lucide="users"></i>
+                    Student Management
+                    <i data-lucide="chevron-down" class="my-account-main-nav__chev"></i>
+                </a>
+                <div class="my-account-main-nav-menu">
+                    @if(isset($accountStudentMenu['admission']))
+                        <a href="{{ $routeUrl('admission') }}"><i data-lucide="file-plus-2"></i> Admission</a>
+                    @endif
+                    @if(isset($accountStudentMenu['student']))
+                        <a href="{{ $routeUrl('student') }}"><i data-lucide="radio"></i> Live</a>
+                    @endif
+                    @if(isset($accountStudentMenu['agent_management']))
+                        <a href="{{ $routeUrl('agent.management') }}"><i data-lucide="headphones"></i> Agent Management</a>
+                    @endif
+                </div>
             </div>
-        </div>
-        <a href="{{ $routeUrl('site.setting') }}">
-            <i data-lucide="settings"></i>
-            Settings
-        </a>
+        @endif
+        @if(isset($accountMenu['site.setting']))
+            <a href="{{ $routeUrl('site.setting') }}">
+                <i data-lucide="settings"></i>
+                Settings
+            </a>
+        @endif
     </nav>
 </header>

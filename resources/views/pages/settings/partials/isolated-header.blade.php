@@ -49,41 +49,7 @@
             <img src="{{ $siteLogo }}" alt="London Churchill College">
         </a>
         <div class="ss-header__divider"></div>
-        <nav class="ss-mainnav" aria-label="Primary">
-            <a href="{{ route('dashboard') }}" class="ss-mainnav__link">
-                <i data-lucide="layout-dashboard"></i>
-                <span>Dashboard</span>
-            </a>
-            <a href="{{ route('courses') }}" class="ss-mainnav__link">
-                <i data-lucide="book-open"></i>
-                <span>Courses</span>
-            </a>
-            <div class="ss-dropdown" data-ss-dropdown>
-                <button type="button" class="ss-mainnav__link ss-mainnav__button" data-ss-dropdown-toggle aria-expanded="false">
-                    <i data-lucide="users"></i>
-                    <span>Students</span>
-                    <i data-lucide="chevron-down" class="ss-chevron"></i>
-                </button>
-                <div class="ss-dropdown__menu ss-dropdown__menu--students" data-ss-dropdown-menu>
-                    <a href="{{ route('admission') }}" class="ss-dropdown__item">
-                        <span><i data-lucide="user-plus"></i></span>
-                        Admission
-                    </a>
-                    <a href="{{ route('student') }}" class="ss-dropdown__item">
-                        <span><i data-lucide="graduation-cap"></i></span>
-                        Student Records
-                    </a>
-                    <a href="{{ route('agent.management') }}" class="ss-dropdown__item">
-                        <span><i data-lucide="briefcase-business"></i></span>
-                        Agent Management
-                    </a>
-                </div>
-            </div>
-            <a href="{{ route('site.setting') }}" class="ss-mainnav__link ss-mainnav__link--active">
-                <i data-lucide="settings"></i>
-                <span>Settings</span>
-            </a>
-        </nav>
+        @include('pages.settings.partials.main-nav')
         <div class="ss-header__spacer"></div>
         @if ($canShowGlobalSearch && Route::has('global.search'))
             <div class="ss-search" data-global-search data-search-url="{{ route('global.search') }}" data-search-applicants="{{ $canSearchApplicants ? '1' : '0' }}" data-search-students="{{ $canSearchStudents ? '1' : '0' }}" data-search-employees="{{ $canSearchEmployees ? '1' : '0' }}">
