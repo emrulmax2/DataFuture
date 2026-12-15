@@ -81,6 +81,14 @@ return [
             'logout_url' => env('SSO_CLIENT_LCC_OPERATIONS_LOGOUT_URL'),
         ],
 
+        'lcc-survey' => [
+            'name'       => 'LCC Survey',
+            'secret'     => env('SSO_CLIENT_LCC_SURVEY_SECRET'),
+            'redirects'  => env('SSO_CLIENT_LCC_SURVEY_REDIRECTS', ''),
+            'domains'    => env('SSO_CLIENT_LCC_SURVEY_DOMAINS', ''),
+            'logout_url' => env('SSO_CLIENT_LCC_SURVEY_LOGOUT_URL'),
+        ],
+
     ],
 
 ];
