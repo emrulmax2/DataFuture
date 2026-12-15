@@ -196,7 +196,7 @@ class DashboardController extends Controller
                                 })->orderBy('created_at', 'DESC')->get(),
                 'smsNews' => StudentSms::with('sms')->where('student_id', $student->id)->where('show_as_news', 1)->orderBy('id', 'DESC')->get(),
                 'termSnapshot' => \App\Support\StudentTermPerformance::latest($student),
-                'groupTutor' => \App\Support\StudentGroupTutor::forStudent($student)
+                'groupLeaders' => \App\Support\StudentGroupLeader::forStudent($student)
             ]);
         endif;
 

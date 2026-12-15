@@ -987,9 +987,9 @@ body.student-portal-body {
     color: var(--spf-green);
 }
 
-/* ── Group tutor row ───────────────────────────────────────────────────── */
+/* ── Group leader row ───────────────────────────────────────────────────── */
 
-.spf-tutor {
+.spf-leader {
     align-items: center;
     background: var(--spf-card);
     border: 1px solid var(--spf-line);
@@ -1001,7 +1001,7 @@ body.student-portal-body {
     padding: 16px 20px;
 }
 
-.spf-tutor__photo {
+.spf-leader__photo {
     border: 3px solid var(--spf-bronze);
     border-radius: 50%;
     flex: 0 0 60px;
@@ -1010,13 +1010,13 @@ body.student-portal-body {
     width: 60px;
 }
 
-.spf-tutor__who {
+.spf-leader__who {
     flex: 1 1 200px;
     min-width: 0;
 }
 
-.spf-tutor__role,
-.spf-tutor__label {
+.spf-leader__role,
+.spf-leader__label {
     color: var(--spf-muted);
     font-size: 11.5px;
     font-weight: 600;
@@ -1024,7 +1024,7 @@ body.student-portal-body {
     text-transform: uppercase;
 }
 
-.spf-tutor__name {
+.spf-leader__name {
     color: var(--spf-ink);
     font-family: var(--spf-serif);
     font-size: 19px;
@@ -1033,17 +1033,17 @@ body.student-portal-body {
     margin-top: 3px;
 }
 
-.spf-tutor__meta {
+.spf-leader__meta {
     display: flex;
     flex-wrap: wrap;
     gap: 14px 32px;
 }
 
-.spf-tutor__item {
+.spf-leader__item {
     min-width: 0;
 }
 
-.spf-tutor__value {
+.spf-leader__value {
     color: var(--spf-body);
     font-size: 14px;
     font-weight: 500;
@@ -1051,18 +1051,18 @@ body.student-portal-body {
     word-break: break-word;
 }
 
-.spf-tutor__link {
+.spf-leader__link {
     color: inherit;
     text-decoration: none;
 }
 
-.spf-tutor__link:hover,
-.spf-tutor__link:focus-visible {
+.spf-leader__link:hover,
+.spf-leader__link:focus-visible {
     color: var(--spf-goldtxt);
     text-decoration: underline;
 }
 
-.spf-tutor__btn {
+.spf-leader__btn {
     align-items: center;
     background: var(--spf-cream);
     border: 1px solid var(--spf-line);
@@ -1075,23 +1075,23 @@ body.student-portal-body {
     width: 40px;
 }
 
-.spf-tutor__btn:hover,
-.spf-tutor__btn:focus-visible {
+.spf-leader__btn:hover,
+.spf-leader__btn:focus-visible {
     border-color: var(--spf-bronze);
 }
 
 /* On a phone the button sits beside the name and the details take their own
    line, rather than the button wrapping alone underneath them. */
 @media (max-width: 700px) {
-    .spf-tutor__who {
+    .spf-leader__who {
         flex-basis: 0;
     }
 
-    .spf-tutor__btn {
+    .spf-leader__btn {
         order: 1;
     }
 
-    .spf-tutor__meta {
+    .spf-leader__meta {
         flex-basis: 100%;
         order: 2;
     }
