@@ -73,6 +73,7 @@
                 $glAttTone = GL::tone($kpis['attendance']);
                 $glSubTone = GL::tone($kpis['submission'], 90, 80);
                 $glPassTone = GL::tone($kpis['pass']);
+                // Not due yet is a date, not a failing rate: grey, like no data.
                 $glContTone = GL::tone($kpis['continuation']);
                 // Nobody has completed yet: a running course, not a failing one.
                 $glCompInProgress = ($kpis['completed'] ?? 0) === 0;
@@ -133,22 +134,57 @@
                     </div>
                 </div>
 
-                <div class="gl-kpi">
+                <div class="gl-kpi {{ !empty($kpis['continuationBreakdown']) ? 'has-tip' : '' }}" @if(!empty($kpis['continuationBreakdown'])) tabindex="0" @endif>
                     <div class="gl-kpi__head">
                         <span class="gl-kpi__label">Continuation rate</span>
-                        <span class="gl-kpi__flag is-{{ $glContTone }}"><span class="gl-dot is-{{ $glContTone }}"></span>{{ GL::flag($glContTone) }}</span>
+                        <span class="gl-kpi__flag is-{{ $glContTone }}"><span class="gl-dot is-{{ $glContTone }}"></span>{{ $kpis['continuation'] === null && $kpis['continuationStart'] !== null ? 'Not due' : GL::flag($glContTone) }}</span>
                     </div>
                     <div class="gl-kpi__value">
                         <span class="gl-kpi__number">{{ $kpis['continuation'] ?? '—' }}</span>
                         @if($kpis['continuation'] !== null)<span class="gl-kpi__unit">%</span>@endif
+                        @if(!empty($kpis['continuationBreakdown']))
+                            <span class="gl-kpi__trend gl-kpi__hint">ⓘ {{ count($kpis['continuationBreakdown']) }} start dates</span>
+                        @endif
                     </div>
                     <div class="gl-kpi__track"><span class="gl-bar is-{{ $glContTone }}" style="width: {{ min(100, max(0, (int) $kpis['continuation'])) }}%;"></span></div>
                     <div class="gl-kpi__foot">
-                        <span>Of registered students</span>
-                        <span>{{ $kpis['registered'] > 0 ? $kpis['left'].' of '.$kpis['registered'].' left' : 'No registered students' }}</span>
+                        <span>{{ $kpis['continuationStart'] ? 'Started '.$kpis['continuationStart'] : 'Of registered students' }}</span>
+                        <span>
+                            @if($kpis['continuationStart'] === null)
+                                {{ $kpis['registered'] > 0 ? 'No start date recorded' : 'No registered students' }}
+                            @elseif(!$kpis['continuationDue'])
+                                Not due until {{ $kpis['continuationDueDate'] }}
+                            @else
+                                {{ $kpis['continuationDropped'] }} of {{ $kpis['continuationRegistered'] }} dropped out
+                            @endif
+                        </span>
                     </div>
-                </div>
 
+                    @if(!empty($kpis['continuationBreakdown']))
+                        <div class="gl-kpi__tip" role="tooltip">
+                            <div class="gl-kpi__tiptitle">Continuation by start date</div>
+                            <table>
+                                <thead>
+                                    <tr><th>Started</th><th>Reg.</th><th>Dropped</th><th>Rate</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($kpis['continuationBreakdown'] as $cohort)
+                                        <tr class="{{ $cohort['majority'] ? 'is-main' : '' }}">
+                                            <td>{{ $cohort['start'] }}@if($cohort['majority']) <em>· used</em>@endif</td>
+                                            <td>{{ $cohort['registered'] }}</td>
+                                            <td>{{ $cohort['due'] ? $cohort['dropped'] : '—' }}</td>
+                                            <td>{{ $cohort['due'] ? $cohort['rate'].'%' : 'Due '.$cohort['dueDate'] }}</td>
+                                        </tr>
+                                    @endforeach
+                                    @if($kpis['continuationUndated'] > 0)
+                                        <tr><td>No start date</td><td>{{ $kpis['continuationUndated'] }}</td><td>—</td><td>—</td></tr>
+                                    @endif
+                                </tbody>
+                            </table>
+                            <div class="gl-kpi__tipnote">The rate uses the date most students started on. Drop-outs between day 28 and day 380 of the start count; later starters are shown here, not in the rate.</div>
+                        </div>
+                    @endif
+                </div>
                 <div class="gl-kpi">
                     <div class="gl-kpi__head">
                         <span class="gl-kpi__label">Completion rate</span>
