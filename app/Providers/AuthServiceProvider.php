@@ -47,6 +47,7 @@ class AuthServiceProvider extends ServiceProvider
             'sms.working-patterns.read' => 'Read employees\' contracted hours for external synchronization.',
             'sms.students.read' => 'Search students, so external systems can record which student a record concerns.',
             'sms.survey-people.read' => 'Search staff and students with their names and email addresses, so LCC Survey can invite them.',
+            'sms.survey-catalogue.read' => 'Read years, semesters, courses, groups, modules and tutors from the class plans, so LCC Survey questions can offer them as choices.',
             'sms.hr-pay-claims.write' => 'Receive paid HR payment claims from the Operations pay portal.',
             'sms.hr-vacancies.write' => 'Receive internal vacancies published in the Operations recruitment module.',
         ]);

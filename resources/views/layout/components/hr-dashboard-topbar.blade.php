@@ -40,6 +40,11 @@
     $hrdRouteUrl = function ($name, $fallback = 'javascript:void(0);') {
         return Route::has($name) ? route($name) : $fallback;
     };
+
+    // Same entries as the global header: TopMenu leaves out what the user's privileges don't allow.
+    $hrdMenu = \App\Main\TopMenu::menu();
+    $hrdStudentMenu = $hrdMenu['students']['sub_menu'] ?? [];
+    $hrdStudentFirst = $hrdStudentMenu ? reset($hrdStudentMenu) : null;
 @endphp
 
 <header class="hrd-topbar">
@@ -58,26 +63,38 @@
                 <i data-lucide="home"></i>
                 Dashboard
             </a>
-            <a href="{{ $hrdRouteUrl('course.creation') }}" class="hrd-nav__item {{ $hrdActive === 'courses' ? 'hrd-nav__item--active' : '' }}">
-                <i data-lucide="book-open"></i>
-                Courses Management
-            </a>
-            <div class="hrd-nav__group">
-                <a href="{{ $hrdRouteUrl('student') }}" class="hrd-nav__item {{ $hrdActive === 'students' ? 'hrd-nav__item--active' : '' }}">
-                    <i data-lucide="users"></i>
-                    Student Management
-                    <i data-lucide="chevron-down" class="hrd-nav__chev"></i>
+            @if(isset($hrdMenu['course.management']))
+                <a href="{{ $hrdRouteUrl('course.creation') }}" class="hrd-nav__item {{ $hrdActive === 'courses' ? 'hrd-nav__item--active' : '' }}">
+                    <i data-lucide="book-open"></i>
+                    Courses Management
                 </a>
-                <div class="hrd-nav-menu">
-                    <a href="{{ $hrdRouteUrl('admission') }}"><i data-lucide="file-plus-2"></i> Admission</a>
-                    <a href="{{ $hrdRouteUrl('student') }}"><i data-lucide="radio"></i> Live</a>
-                    <a href="{{ $hrdRouteUrl('agent.management') }}"><i data-lucide="headphones"></i> Agent Management</a>
+            @endif
+            @if($hrdStudentMenu)
+                <div class="hrd-nav__group">
+                    <a href="{{ $hrdRouteUrl($hrdStudentFirst['route_name']) }}" class="hrd-nav__item {{ $hrdActive === 'students' ? 'hrd-nav__item--active' : '' }}">
+                        <i data-lucide="users"></i>
+                        Student Management
+                        <i data-lucide="chevron-down" class="hrd-nav__chev"></i>
+                    </a>
+                    <div class="hrd-nav-menu">
+                        @if(isset($hrdStudentMenu['admission']))
+                            <a href="{{ $hrdRouteUrl('admission') }}"><i data-lucide="file-plus-2"></i> Admission</a>
+                        @endif
+                        @if(isset($hrdStudentMenu['student']))
+                            <a href="{{ $hrdRouteUrl('student') }}"><i data-lucide="radio"></i> Live</a>
+                        @endif
+                        @if(isset($hrdStudentMenu['agent_management']))
+                            <a href="{{ $hrdRouteUrl('agent.management') }}"><i data-lucide="headphones"></i> Agent Management</a>
+                        @endif
+                    </div>
                 </div>
-            </div>
-            <a href="{{ $hrdRouteUrl('site.setting') }}" class="hrd-nav__item {{ $hrdActive === 'settings' ? 'hrd-nav__item--active' : '' }}">
-                <i data-lucide="settings"></i>
-                Settings
-            </a>
+            @endif
+            @if(isset($hrdMenu['site.setting']))
+                <a href="{{ $hrdRouteUrl('site.setting') }}" class="hrd-nav__item {{ $hrdActive === 'settings' ? 'hrd-nav__item--active' : '' }}">
+                    <i data-lucide="settings"></i>
+                    Settings
+                </a>
+            @endif
         </nav>
 
         <div class="hrd-topbar__end">

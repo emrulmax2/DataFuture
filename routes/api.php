@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\HrVacancySyncController;
 use App\Http\Controllers\Api\RoomSyncController;
 use App\Http\Controllers\Api\VenueSyncController;
 use App\Http\Controllers\Api\StudentSearchController;
+use App\Http\Controllers\Api\SurveyCatalogueController;
 use App\Http\Controllers\Api\SurveyPeopleController;
 use App\Http\Controllers\Api\UserSyncController;
 use App\Http\Controllers\Api\Student\AttendanceExcuseController;
@@ -120,6 +121,13 @@ Route::middleware(['client.credentials:sms.survey-people.read', 'throttle:sms-sy
     Route::get('/employees', [SurveyPeopleController::class, 'employees']);
     Route::get('/students', [SurveyPeopleController::class, 'students']);
     Route::get('/group-students', [SurveyPeopleController::class, 'groupStudents']);
+});
+
+/* Course catalogue choices, for LCC Survey questions: years, semesters, courses,
+   groups, modules and tutors from the live class plans, filtered by the answers
+   given so far. Read-only; its own scope, so the people search scope cannot read it. */
+Route::middleware(['client.credentials:sms.survey-catalogue.read', 'throttle:sms-sync'])->withoutMiddleware('throttle:api')->prefix('survey/catalogue')->group(function () {
+    Route::get('/options', [SurveyCatalogueController::class, 'options']);
 });
 
 /* One-off (and repeatable) export of the Budget Management data set, for the
