@@ -98,7 +98,7 @@ class StudentResultSummary
      * creation the student was enrolled on, when there is one after it — the
      * same bound the profile applies.
      */
-    private static function courseWindows(array $studentIds): array
+    public static function courseWindows(array $studentIds): array
     {
         $studentIds = array_values(array_unique(array_map('intval', $studentIds)));
         if (empty($studentIds)) {

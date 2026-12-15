@@ -18,8 +18,8 @@ use App\Models\Student;
 use App\Models\TermDeclaration;
 use App\Models\User;
 use App\Services\PassRate;
-use App\Services\Reports\AwardRate;
 use App\Services\Reports\ContinuationRate;
+use App\Services\Reports\TermRetention;
 use App\Services\StudentResultSummary;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -70,6 +70,9 @@ class DashboardController extends Controller
      * submission figure.
      */
     private const COMPLETED_GRADES = ['P', 'M', 'D', 'W'];
+
+    /** What completes a unit on the Completion card: Pass, Merit or Distinction. */
+    private const COMPLETION_GRADES = ['P', 'M', 'D'];
 
     /**
      * The grade that means nothing was handed in. The submission rate card
@@ -1125,8 +1128,8 @@ class DashboardController extends Controller
      *
      * Attendance and submission are the group's live figures. Pass rate is
      * measured against the same expected submissions as the submission card;
-     * continuation and completion are measured against the group's registered
-     * students (see registeredFigures()).
+     * continuation is measured on the registered students' majority start date
+     * and completion on the units assigned to them.
      */
     private function kpis(array $students, array $planIds): array
     {
@@ -1134,7 +1137,7 @@ class DashboardController extends Controller
         $subs = $this->termSubmissionRate($planIds, array_column($students, 'id'));
         $pass = $this->termPassRate($planIds, array_column($students, 'id'), $subs['handedIn']);
         $starts = $this->registeredStarts($planIds);
-        $registered = $this->registeredFigures($starts);
+        $completion = $this->completionFigures($starts);
         $continuation = $this->continuationFigures($starts);
 
         return [
@@ -1146,7 +1149,7 @@ class DashboardController extends Controller
             'pass' => $pass['rate'],
             'passed' => $pass['passed'],
             'passExpected' => $pass['expected'],
-            'registered' => $registered['registered'],
+            'registered' => $completion['registered'],
             'continuation' => $continuation['rate'],
             'continuationDue' => $continuation['due'],
             'continuationDueDate' => $continuation['dueDate'],
@@ -1155,8 +1158,9 @@ class DashboardController extends Controller
             'continuationDropped' => $continuation['dropped'],
             'continuationBreakdown' => $continuation['breakdown'],
             'continuationUndated' => $continuation['undated'],
-            'completion' => $registered['completionRate'],
-            'completed' => $registered['completed'],
+            'completion' => $completion['rate'],
+            'completed' => $completion['completed'],
+            'completionAssigned' => $completion['assigned'],
         ];
     }
 
@@ -1212,29 +1216,112 @@ class DashboardController extends Controller
     }
 
     /**
-     * Completion, out of the group's registered students: those whose course
-     * is completed (AwardRate::COMPLETED_STATUSES), as the Award Rate report
-     * counts them.
+     * Completion (on track): units completed over units assigned, for the
+     * group's registered students.
+     *
+     * A unit is a top-level module on the student's active course (the window
+     * the Results tab reads), counted once however many plans or attempts
+     * carry it. It is assigned when the student holds an assignment on it, and
+     * completed when they hold a published Pass, Merit or Distinction on it.
+     *
+     * Theory modules are always units. Any other type (a graded Group Tutorial,
+     * say) is a unit only once the student has a result recorded on it — most
+     * seminars and tutorials carry no assessment, and counting them as owed
+     * would mark every student down for work that was never set.
+     *
+     * Students who have left stay in, with every unit they were assigned:
+     * leaving flags their assignments as inactive, so counting only active
+     * ones would quietly drop exactly the units they did not finish.
      */
-    private function registeredFigures(array $starts): array
+    private function completionFigures(array $starts): array
     {
-        $blank = ['registered' => 0, 'completed' => 0, 'completionRate' => null];
+        $blank = ['registered' => count($starts), 'assigned' => 0, 'completed' => 0, 'rate' => null];
 
         if (empty($starts)) {
             return $blank;
         }
 
-        $total = count($starts);
-        $completed = DB::table('students')->whereIn('id', array_keys($starts))
-            ->whereIn('status_id', AwardRate::COMPLETED_STATUSES)->count();
+        $ids = array_map('intval', array_keys($starts));
+        $windows = StudentResultSummary::courseWindows($ids);
+        $leavers = DB::table('students')->whereIn('id', $ids)->whereIn('status_id', TermRetention::DROPPED)
+            ->pluck('id')->map(fn ($id) => (int) $id)->flip()->all();
+
+        $assigns = Assign::whereIn('student_id', $ids)->get(['student_id', 'plan_id', 'attendance'])
+            ->filter(fn ($a) => isset($leavers[(int) $a->student_id]) || $a->attendance === null || (int) $a->attendance === 1);
+
+        $plans = Plan::with('creations')->whereIn('id', $assigns->pluck('plan_id')->unique()->all())
+            ->where('parent_id', 0)->get()->keyBy('id');
+
+        // Every result the students hold on those plans, whatever the grade:
+        // it says a non-Theory module was assessed, and it is what completion
+        // is then counted from.
+        $results = DB::table('results')
+            ->whereIn('student_id', $ids)
+            ->whereIn('plan_id', $plans->keys()->all())
+            ->whereNull('deleted_at')
+            ->get(['student_id', 'plan_id', 'grade_id', 'published_at']);
+
+        $assessed = [];
+        foreach ($results as $result) {
+            $assessed[(int) $result->student_id.'|'.(int) $result->plan_id] = true;
+        }
+
+        $assigned = [];
+        foreach ($assigns as $assign) {
+            $plan = $plans->get($assign->plan_id);
+            $window = $windows[(int) $assign->student_id] ?? null;
+            if (empty($plan) || empty($window)) {
+                continue;
+            }
+
+            if (!$this->isTheory($this->planClassType($plan)) && !isset($assessed[(int) $assign->student_id.'|'.(int) $assign->plan_id])) {
+                continue;
+            }
+
+            $creation = (int) $plan->course_creation_id;
+            if ($creation < $window['from'] || ($window['to'] !== null && $creation >= $window['to'])) {
+                continue;
+            }
+
+            $moduleId = $plan->creations->course_module_id ?? 0;
+            $assigned[(int) $assign->student_id][$moduleId > 0 ? 'module:'.$moduleId : 'plan:'.$plan->id] = true;
+        }
+
+        $totalAssigned = array_sum(array_map('count', $assigned));
+        if ($totalAssigned === 0) {
+            return $blank;
+        }
+
+        $passIds = DB::table('grades')->whereIn(DB::raw('TRIM(code)'), self::COMPLETION_GRADES)
+            ->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+
+        $now = Carbon::now();
+        $done = [];
+        foreach ($results as $result) {
+            // A grade the student cannot see yet is not a completion.
+            if (!in_array((int) $result->grade_id, $passIds, true) || empty($result->published_at) || Carbon::parse($result->published_at)->gte($now)) {
+                continue;
+            }
+
+            $plan = $plans->get($result->plan_id);
+            $moduleId = $plan->creations->course_module_id ?? 0;
+            $key = $moduleId > 0 ? 'module:'.$moduleId : 'plan:'.$plan->id;
+
+            // Only against a unit the student is assigned.
+            if (isset($assigned[(int) $result->student_id][$key])) {
+                $done[(int) $result->student_id][$key] = true;
+            }
+        }
+
+        $completed = array_sum(array_map('count', $done));
 
         return [
-            'registered' => $total,
+            'registered' => count($starts),
+            'assigned' => $totalAssigned,
             'completed' => $completed,
-            'completionRate' => (int) round($completed * 100 / $total),
+            'rate' => (int) round($completed * 100 / $totalAssigned),
         ];
     }
-
     /**
      * Continuation, worked out on the class's majority start date.
      *
