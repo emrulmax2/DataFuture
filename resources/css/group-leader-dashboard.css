@@ -495,6 +495,83 @@ body.gl-dashboard-body .content.content--top-nav::before {
     margin-top: 8px;
 }
 
+/* A KPI that has more to say shows it on hover (or keyboard focus). */
+.gl-kpi.has-tip {
+    cursor: help;
+    position: relative;
+}
+
+.gl-kpi__hint {
+    color: var(--gl-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.gl-kpi__tip {
+    background: var(--gl-surface);
+    border: 1px solid var(--gl-line);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+    display: none;
+    font-size: 12px;
+    left: 0;
+    min-width: 320px;
+    padding: 14px 16px;
+    position: absolute;
+    top: calc(100% + 8px);
+    z-index: 30;
+}
+
+.gl-kpi.has-tip:hover .gl-kpi__tip,
+.gl-kpi.has-tip:focus .gl-kpi__tip,
+.gl-kpi.has-tip:focus-within .gl-kpi__tip {
+    display: block;
+}
+
+.gl-kpi__tiptitle {
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.gl-kpi__tip table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.gl-kpi__tip th {
+    color: var(--gl-muted);
+    font-weight: 500;
+    padding: 4px 6px;
+    text-align: right;
+}
+
+.gl-kpi__tip td {
+    border-top: 1px solid var(--gl-line);
+    padding: 5px 6px;
+    text-align: right;
+}
+
+.gl-kpi__tip th:first-child,
+.gl-kpi__tip td:first-child {
+    text-align: left;
+}
+
+.gl-kpi__tip tr.is-main td {
+    font-weight: 600;
+}
+
+.gl-kpi__tip em {
+    color: var(--gl-muted);
+    font-style: normal;
+    font-weight: 400;
+}
+
+.gl-kpi__tipnote {
+    color: var(--gl-muted);
+    line-height: 1.4;
+    margin-top: 8px;
+}
+
 /* --------------------------------------------------------- group cards */
 
 .gl-groups {

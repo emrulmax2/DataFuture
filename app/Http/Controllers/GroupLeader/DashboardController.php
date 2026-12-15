@@ -19,7 +19,7 @@ use App\Models\TermDeclaration;
 use App\Models\User;
 use App\Services\PassRate;
 use App\Services\Reports\AwardRate;
-use App\Services\Reports\TermRetention;
+use App\Services\Reports\ContinuationRate;
 use App\Services\StudentResultSummary;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -1133,7 +1133,9 @@ class DashboardController extends Controller
         $summary = $this->attendanceSummary($planIds);
         $subs = $this->termSubmissionRate($planIds, array_column($students, 'id'));
         $pass = $this->termPassRate($planIds, array_column($students, 'id'), $subs['handedIn']);
-        $registered = $this->registeredFigures($planIds);
+        $starts = $this->registeredStarts($planIds);
+        $registered = $this->registeredFigures($starts);
+        $continuation = $this->continuationFigures($starts);
 
         return [
             'attendance' => $summary['total'] > 0 ? (int) round($summary['percentage']) : null,
@@ -1145,71 +1147,164 @@ class DashboardController extends Controller
             'passed' => $pass['passed'],
             'passExpected' => $pass['expected'],
             'registered' => $registered['registered'],
-            'continuation' => $registered['continuationRate'],
-            'left' => $registered['left'],
+            'continuation' => $continuation['rate'],
+            'continuationDue' => $continuation['due'],
+            'continuationDueDate' => $continuation['dueDate'],
+            'continuationStart' => $continuation['start'],
+            'continuationRegistered' => $continuation['registered'],
+            'continuationDropped' => $continuation['dropped'],
+            'continuationBreakdown' => $continuation['breakdown'],
+            'continuationUndated' => $continuation['undated'],
             'completion' => $registered['completionRate'],
             'completed' => $registered['completed'],
         ];
     }
 
     /**
-     * Continuation and completion, both out of the group's registered students.
+     * The group's registered students, each with the date they started.
      *
      * Registered means an awarding body reference on an active course
      * relation — the same test the Intake Performance reports use. Unlike the
-     * rest of this screen, students who have left stay in the count: a rate
-     * that drops the people who left would read 100% for every group.
+     * rest of this screen, students who have left stay in: a rate that drops
+     * the people who left would read 100% for every group.
      *
-     *   continuation = (registered − left) / registered
-     *   completion   = registered whose course is completed / registered
+     * The start date is the student's own on that relation, else the date the
+     * course was made available; null when neither is set.
      *
-     * "Left" is TermRetention::DROPPED and "completed" is
-     * AwardRate::COMPLETED_STATUSES, so the figures follow the college's
-     * own reports. Continuation is the position so far, not the intake
-     * report's 380-day window, which would leave a running group with no rate.
+     * @return array<int, ?string> student id => 'Y-m-d' start date
      */
-    private function registeredFigures(array $planIds): array
+    private function registeredStarts(array $planIds): array
     {
-        $blank = ['registered' => 0, 'left' => 0, 'completed' => 0, 'continuationRate' => null, 'completionRate' => null];
-
         if (empty($planIds)) {
-            return $blank;
+            return [];
         }
 
         $assigned = DB::table('assigns')->whereIn('plan_id', $planIds)->whereNull('deleted_at')
             ->pluck('student_id')->unique()->values()->toArray();
 
         if (empty($assigned)) {
-            return $blank;
+            return [];
         }
 
-        $registered = DB::table('student_awarding_body_details as abd')
+        $rows = DB::table('student_awarding_body_details as abd')
             ->join('student_course_relations as rel', 'rel.id', '=', 'abd.student_course_relation_id')
+            ->leftJoin('course_creation_availabilities as av', function ($join) {
+                $join->on('av.course_creation_id', '=', 'rel.course_creation_id')->whereNull('av.deleted_at');
+            })
             ->whereIn('abd.student_id', $assigned)
             ->where('rel.active', 1)
+            ->whereNull('rel.deleted_at')
             ->whereNotNull('abd.reference')
             ->whereNull('abd.deleted_at')
-            ->pluck('abd.student_id')->unique()->values()->toArray();
+            ->orderBy('start')
+            ->get(['abd.student_id', DB::raw('COALESCE(rel.course_start_date, av.course_start_date) AS start')]);
 
-        if (empty($registered)) {
+        $out = [];
+        foreach ($rows as $row) {
+            $id = (int) $row->student_id;
+            // Earliest date wins when a student carries more than one.
+            if (!array_key_exists($id, $out) || $out[$id] === null) {
+                $out[$id] = $row->start ?: null;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Completion, out of the group's registered students: those whose course
+     * is completed (AwardRate::COMPLETED_STATUSES), as the Award Rate report
+     * counts them.
+     */
+    private function registeredFigures(array $starts): array
+    {
+        $blank = ['registered' => 0, 'completed' => 0, 'completionRate' => null];
+
+        if (empty($starts)) {
             return $blank;
         }
 
-        $statuses = DB::table('students')->whereIn('id', $registered)->pluck('status_id')->map(fn ($id) => (int) $id);
-
-        $total = count($registered);
-        $left = $statuses->filter(fn ($id) => in_array($id, TermRetention::DROPPED, true))->count();
-        $completed = $statuses->filter(fn ($id) => in_array($id, AwardRate::COMPLETED_STATUSES, true))->count();
+        $total = count($starts);
+        $completed = DB::table('students')->whereIn('id', array_keys($starts))
+            ->whereIn('status_id', AwardRate::COMPLETED_STATUSES)->count();
 
         return [
             'registered' => $total,
-            'left' => $left,
             'completed' => $completed,
-            'continuationRate' => (int) round(($total - $left) * 100 / $total),
             'completionRate' => (int) round($completed * 100 / $total),
         ];
     }
 
+    /**
+     * Continuation, worked out on the class's majority start date.
+     *
+     * A class is meant to start together, so its rate is the Intake Performance
+     * report's rule applied to the date most of its registered students
+     * started on: dropped out = a drop-out status between day 28 and day 380,
+     * nothing counted until the 380 days are over ("Not due until …").
+     *
+     * Students who started on another date (late joiners, a different intake)
+     * are not in that rate. They are returned in `breakdown`, a cohort per start
+     * date with its own figures, so the card can show what was left out. A tie
+     * for the majority goes to the earlier date, the one furthest along.
+     * Students with no start date at all cannot be dated and are only counted.
+     */
+    private function continuationFigures(array $starts): array
+    {
+        $blank = ['rate' => null, 'due' => false, 'dueDate' => null, 'start' => null, 'registered' => 0,
+            'dropped' => 0, 'undated' => 0, 'breakdown' => []];
+
+        if (empty($starts)) {
+            return $blank;
+        }
+
+        $byDate = [];
+        $undated = 0;
+        foreach ($starts as $studentId => $start) {
+            if ($start === null) {
+                $undated++;
+            } else {
+                $byDate[$start][] = (int) $studentId;
+            }
+        }
+
+        if (empty($byDate)) {
+            return ['undated' => $undated] + $blank;
+        }
+
+        // Most students first; the earlier date on a tie.
+        uksort($byDate, fn ($a, $b) => [count($byDate[$b]), $a] <=> [count($byDate[$a]), $b]);
+
+        $report = app(ContinuationRate::class);
+        $cohorts = [];
+        foreach ($byDate as $start => $ids) {
+            $cohorts[$start] = $report->forCohort($ids, $start) + ['start' => $start];
+        }
+
+        $majorityStart = array_key_first($byDate);
+        $main = $cohorts[$majorityStart];
+        $fmt = fn ($date) => $date ? date('d M Y', strtotime($date)) : null;
+
+        return [
+            'rate' => $main['rate'],
+            'due' => $main['due'],
+            'dueDate' => $fmt($main['due_date']),
+            'start' => $fmt($majorityStart),
+            'registered' => $main['registered'],
+            'dropped' => $main['dropped_out'],
+            'undated' => $undated,
+            // Only worth showing when someone started on a different date.
+            'breakdown' => (count($cohorts) > 1 || $undated > 0) ? array_values(array_map(fn ($c, $date) => [
+                'start' => $fmt($date),
+                'majority' => $date === $majorityStart,
+                'registered' => $c['registered'],
+                'dropped' => $c['dropped_out'],
+                'rate' => $c['rate'],
+                'due' => $c['due'],
+                'dueDate' => $fmt($c['due_date']),
+            ], $cohorts, array_keys($cohorts))) : [],
+        ];
+    }
     /**
      * The pass rate card: modules passed over modules expected.
      *
