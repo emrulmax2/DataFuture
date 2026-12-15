@@ -13,6 +13,10 @@ use App\Models\TaskAssignmentRule;
 use App\Models\TaskList;
 use App\Models\User;
 use App\Services\Admission\ESignatureTask;
+use App\Services\Admission\SignedApplicationDocuments;
+use App\Models\ApplicantTaskDocument;
+use App\Models\ApplicantESignatureEvent;
+use App\Enums\EsignEventType;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -157,5 +161,91 @@ class ESignatureTaskCompletionTest extends TestCase
         $this->assertSame('Pending', $task->refresh()->status);
         $this->assertSame('accepted', ApplicantESignature::where('applicant_id', $applicant->id)->value('status'));
         Bus::assertDispatchedTimes(StoreSignedApplicationDocuments::class, 1);
+    }
+
+    /** Signed as the page would leave it, without going through the page. */
+    private function signed(Applicant $applicant): void
+    {
+        ApplicantESignature::where('applicant_id', $applicant->id)->update(['status' => 'accepted', 'signature' => 'storage/signatures/test.png', 'signed_date' => now()]);
+        ApplicantESignatureEvent::create(['applicant_id' => $applicant->id, 'user_type' => 'applicant', 'event_type' => EsignEventType::FINALIZED->value, 'event_description' => 'test finalized']);
+    }
+
+    private function onTask(ApplicantTask $task): array
+    {
+        return ApplicantTaskDocument::where('applicant_task_id', $task->id)->orderBy('id')->get()
+            ->map(fn ($l) => \App\Models\ApplicantDocument::find($l->applicant_document_id)->display_file_name)->all();
+    }
+
+    public function test_the_signed_documents_are_added_to_the_task_uploads_once(): void
+    {
+        $applicant = $this->applicant();
+        $task = $this->task($applicant, $this->rule(SendESignatureRequestJob::class), ['status' => 'Completed']);
+        $this->signed($applicant);
+
+        $first = app(SignedApplicationDocuments::class)->store((int) $applicant->id);
+        $again = app(SignedApplicationDocuments::class)->store((int) $applicant->id);
+
+        $this->assertCount(2, $first['attached']);
+        $this->assertSame([], $again['attached']);
+        $this->assertSame(['Other - Signed Application Form', 'Other - Signed Application Form Audit Trail'], $this->onTask($task));
+        $logs = ApplicantTaskLog::where('applicant_tasks_id', $task->id)->where('actions', 'Document')->get();
+        $this->assertCount(2, $logs);
+        $this->assertSame([1, 1], $logs->pluck('created_by')->map(fn ($v) => (int) $v)->all());
+        $this->assertSame([1, 1], ApplicantTaskDocument::where('applicant_task_id', $task->id)->pluck('created_by')->map(fn ($v) => (int) $v)->all());
+    }
+
+    public function test_without_an_auto_assigned_task_the_documents_are_stored_but_not_attached(): void
+    {
+        $applicant = $this->applicant();
+        $byHand = $this->task($applicant, null);
+        $this->signed($applicant);
+
+        $result = app(SignedApplicationDocuments::class)->store((int) $applicant->id);
+
+        $this->assertCount(2, $result['stored']);
+        $this->assertSame([], $result['attached']);
+        $this->assertSame([], $this->onTask($byHand));
+    }
+
+    public function test_the_sync_command_attaches_existing_documents_and_completes_the_task(): void
+    {
+        $applicant = $this->applicant();
+        $task = $this->task($applicant, $this->rule(SendESignatureRequestJob::class));
+        $this->signed($applicant);
+        // as before this change: documents stored, not on the task, task still open
+        $stored = app(SignedApplicationDocuments::class);
+        ApplicantTaskDocument::where('applicant_task_id', $task->id)->forceDelete();
+        $task->update(['status' => 'Pending']);
+        $stored->store((int) $applicant->id);
+        ApplicantTaskDocument::where('applicant_task_id', $task->id)->forceDelete();
+        ApplicantTaskLog::where('applicant_tasks_id', $task->id)->delete();
+        $before = \App\Models\ApplicantDocument::where('applicant_id', $applicant->id)->count();
+
+        $this->artisan('esignature:sync', ['applicant' => [$applicant->id], '--dry-run' => true])->assertSuccessful();
+        $this->assertSame('Pending', $task->refresh()->status);
+        $this->assertSame([], $this->onTask($task));
+
+        $this->artisan('esignature:sync', ['applicant' => [$applicant->application_no]])->assertSuccessful();
+        $this->assertSame('Completed', $task->refresh()->status);
+        $this->assertSame(1, (int) $task->updated_by);
+        $this->assertCount(2, $this->onTask($task));
+        $this->assertSame($before, \App\Models\ApplicantDocument::where('applicant_id', $applicant->id)->count()); // nothing stored twice
+
+        $this->artisan('esignature:sync', ['applicant' => [$applicant->id]])->expectsOutputToContain('Nothing to do')->assertSuccessful();
+        $this->assertCount(2, $this->onTask($task));
+    }
+
+    public function test_the_sync_command_stores_missing_documents_and_skips_unsigned_applicants(): void
+    {
+        $applicant = $this->applicant();
+        $task = $this->task($applicant, $this->rule(SendESignatureRequestJob::class));
+
+        $this->artisan('esignature:sync', ['applicant' => [$applicant->id]])->expectsOutputToContain('not signed yet')->assertSuccessful();
+        $this->assertSame('Pending', $task->refresh()->status);
+
+        $this->signed($applicant);
+        $this->artisan('esignature:sync', ['applicant' => [$applicant->id, 99999999]])->expectsOutputToContain('Not found')->assertFailed();
+        $this->assertSame('Completed', $task->refresh()->status);
+        $this->assertSame(['Other - Signed Application Form', 'Other - Signed Application Form Audit Trail'], $this->onTask($task));
     }
 }
