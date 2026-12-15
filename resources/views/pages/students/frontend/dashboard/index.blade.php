@@ -116,7 +116,7 @@
         </div>
     </div>
 
-    @include('pages.students.frontend.dashboard.group-tutor')
+    @include('pages.students.frontend.dashboard.group-leader')
 
     <section class="spf-section">
         <div class="spf-section__head">
