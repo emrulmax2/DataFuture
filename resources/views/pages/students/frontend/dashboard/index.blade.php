@@ -116,6 +116,8 @@
         </div>
     </div>
 
+    @include('pages.students.frontend.dashboard.group-tutor')
+
     <section class="spf-section">
         <div class="spf-section__head">
             <h2 class="spf-h2">My modules</h2>
