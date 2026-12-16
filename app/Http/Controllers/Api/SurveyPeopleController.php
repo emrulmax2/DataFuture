@@ -29,8 +29,10 @@ use Illuminate\Validation\ValidationException;
  *
  * Group Search goes intake, course, attendance semester, master group, then
  * module and tutor or personal tutor, each list narrowed by the choices before
- * it (groups(), classOptions()). Students are found through `assigns`: the
- * students assigned to a class plan that matches every class filter at once.
+ * it (groups(), classOptions()), as Course Management › Plans › Tree shows the
+ * classes. Students are found through `assigns`: the students actively assigned
+ * (attendance not 0, the tree's first count) to a class plan that matches every
+ * class filter at once.
  *
  * Which email: for staff the college login (users.email), then the
  * employment's work address, then the personal one; for students the
@@ -64,11 +66,7 @@ class SurveyPeopleController extends Controller
         ]);
     }
 
-    /**
-     * Master group names with classes for the chosen intake, course and attendance semester
-     * (names repeat across terms). With an intake, only groups that have a student of that
-     * intake assigned.
-     */
+    /** Master group names with classes for the chosen intake, course and attendance semester (names repeat across terms). */
     public function groups(Request $request): JsonResponse
     {
         $data = $request->validate(array_intersect_key($this->classRules(), array_flip(['intake', 'intake.*', 'course', 'course.*', 'attendance', 'attendance.*'])));
@@ -216,11 +214,11 @@ class SurveyPeopleController extends Controller
     }
 
     /**
-     * /student › Group Search: intake semester, attendance semester, course, master group,
-     * evening / weekend, student type and status. Students are picked by the Student Result
-     * Report's query, which is the old group search with its known bugs fixed. Module, tutor
-     * and personal tutor narrow it to the students assigned to a class plan that matches them
-     * together with the semester, course and group.
+     * /student › Group Search, in the order of the class plan tree: the students actively
+     * assigned to a class plan that matches every class filter given (intake, course,
+     * attendance semester, master group, module, tutor, personal tutor), so a group finds the
+     * students the tree lists for it. Evening / weekend, student type and status narrow them
+     * with the Student Result Report's rules; on their own they search as that report does.
      */
     public function groupStudents(Request $request, StudentResultReport $report): JsonResponse
     {
@@ -233,20 +231,24 @@ class SurveyPeopleController extends Controller
             'status.*' => ['integer', 'min:1'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_LIMIT],
         ]);
-        $filters = StudentResultReport::filters($data);
-        $byClass = ! empty($data['module']) || ! empty($data['tutor']) || ! empty($data['personal_tutor']);
-        if (! StudentResultReport::chosen($filters) && ! $byClass) {
+        $byClass = array_filter(array_intersect_key($data, array_flip(['intake', 'course', 'attendance', 'group', 'module', 'tutor', 'personal_tutor'])));
+        // Evening / weekend, type and status only: the report's student rules.
+        $narrow = StudentResultReport::filters(array_intersect_key($data, array_flip(['evening', 'type', 'status'])));
+        if ($byClass === [] && ! StudentResultReport::chosen($narrow)) {
             throw ValidationException::withMessages(['intake' => 'Choose at least one filter.']);
         }
 
-        $ids = array_keys($report->students($filters));
-        if ($byClass && $ids !== []) {
-            // Assigned to one class plan that has the module and the tutors chosen (the report
-            // already holds the intake, so it is not asked of the plan again).
-            $assigned = DB::table('assigns')->whereNull('deleted_at')
-                ->whereIn('plan_id', $this->classPlans([...$data, 'intake' => []])->select('p.id'))
+        if ($byClass !== []) {
+            // As the tree counts a class: everyone assigned whose attendance is not switched off.
+            $ids = DB::table('assigns')->whereNull('deleted_at')
+                ->where(fn ($q) => $q->whereNull('attendance')->orWhere('attendance', '!=', 0))
+                ->whereIn('plan_id', $this->classPlans($data)->select('p.id'))
                 ->distinct()->pluck('student_id')->map(fn ($id) => (int) $id)->all();
-            $ids = array_values(array_intersect($ids, $assigned));
+            if ($ids !== [] && StudentResultReport::chosen($narrow)) {
+                $ids = array_values(array_intersect($ids, array_keys($report->students($narrow))));
+            }
+        } else {
+            $ids = array_keys($report->students($narrow));
         }
         if ($ids === []) {
             return $this->people(collect(), 0);
@@ -284,10 +286,11 @@ class SurveyPeopleController extends Controller
     }
 
     /**
-     * Class plans (not deleted) matching every class filter given: attendance semester, course,
-     * master group (by name), module (the course module, in whichever term), tutor and personal
-     * tutor. An intake keeps the plans with a student of that intake assigned: a plan's own course
-     * creation is the term's, not its students' intake (only 1 in 5 match).
+     * Class plans (not deleted) matching every class filter given: intake, attendance semester,
+     * course, master group (by name), module (the course module, in whichever term), tutor and
+     * personal tutor. The intake is the class's own: the semester of the course creation the
+     * plan belongs to, which is how the tree files a class under "2026 September". It is not the
+     * students' admission intake: a group of May starters is taught in the September run.
      */
     private function classPlans(array $data): Builder
     {
@@ -305,10 +308,7 @@ class SurveyPeopleController extends Controller
             $plans->whereIn('p.module_creation_id', DB::table('module_creations')->whereNull('deleted_at')->whereIn('course_module_id', $ints('module'))->select('id'));
         }
         if ($ints('intake') !== []) {
-            $intake = DB::table('student_course_relations as scr')->join('course_creations as cc', 'cc.id', '=', 'scr.course_creation_id')
-                ->where('scr.active', 1)->whereNull('scr.deleted_at')->whereNull('cc.deleted_at')
-                ->whereIn('cc.semester_id', $ints('intake'))->select('scr.student_id');
-            $plans->whereExists(fn ($s) => $s->from('assigns as a')->whereColumn('a.plan_id', 'p.id')->whereNull('a.deleted_at')->whereIn('a.student_id', $intake));
+            $plans->whereIn('p.course_creation_id', DB::table('course_creations')->whereNull('deleted_at')->whereIn('semester_id', $ints('intake'))->select('id'));
         }
 
         return $plans;
