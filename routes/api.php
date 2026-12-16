@@ -118,6 +118,7 @@ Route::middleware(['client.credentials:sms.students.read', 'throttle:sms-sync'])
 Route::middleware(['client.credentials:sms.survey-people.read', 'throttle:sms-sync'])->withoutMiddleware('throttle:api')->prefix('survey/people')->group(function () {
     Route::get('/options', [SurveyPeopleController::class, 'options']);
     Route::get('/groups', [SurveyPeopleController::class, 'groups']);
+    Route::get('/class-options', [SurveyPeopleController::class, 'classOptions']);
     Route::get('/employees', [SurveyPeopleController::class, 'employees']);
     Route::get('/students', [SurveyPeopleController::class, 'students']);
     Route::get('/group-students', [SurveyPeopleController::class, 'groupStudents']);

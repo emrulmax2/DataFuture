@@ -80,4 +80,8 @@ return [
     /* Who an automated e-signature request is sent as. The manual button
        keeps auth()->user(); this is the fallback when nobody is signed in. */
     'esignature_user_id' => (int) env('ESIGNATURE_RESPONSIBLE_USER_ID', 1),
+
+    /* Who hears "E-Signature Accepted" when the request was sent by automation
+       (as esignature_user_id, "System"): the admissions inbox, not System's mailbox. */
+    'esignature_accepted_email' => env('ESIGNATURE_ACCEPTED_NOTIFY_EMAIL', 'admission@lcc.ac.uk'),
 ];
