@@ -38,13 +38,14 @@ class SurveyCatalogueApiTest extends TestCase
         $tables = [
             'academic_years' => fn (Blueprint $t) => [$t->string('name'), $t->date('from_date')->nullable()],
             'term_types' => fn (Blueprint $t) => [$t->string('name')],
-            'term_declarations' => fn (Blueprint $t) => [$t->string('name'), $t->unsignedBigInteger('term_type_id')->nullable(), $t->date('start_date')->nullable()],
-            'courses' => fn (Blueprint $t) => [$t->string('name')],
-            'groups' => fn (Blueprint $t) => [$t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'), $t->string('name'), $t->tinyInteger('evening_and_weekend')->default(0)],
-            'course_modules' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_id'), $t->string('name'), $t->string('code')->nullable()],
+            // The status columns as in the SMS, every record switched on unless a test says otherwise.
+            'term_declarations' => fn (Blueprint $t) => [$t->string('name'), $t->unsignedBigInteger('term_type_id')->nullable(), $t->date('start_date')->nullable(), $t->string('is_active')->default('1')],
+            'courses' => fn (Blueprint $t) => [$t->string('name'), $t->smallInteger('active')->default(1)],
+            'groups' => fn (Blueprint $t) => [$t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'), $t->string('name'), $t->tinyInteger('evening_and_weekend')->default(0), $t->tinyInteger('active')->default(1)],
+            'course_modules' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_id'), $t->string('name'), $t->string('code')->nullable(), $t->tinyInteger('active')->default(1)],
             'module_creations' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_module_id')],
-            'users' => fn (Blueprint $t) => [$t->string('name')->nullable()],
-            'employees' => fn (Blueprint $t) => [$t->unsignedBigInteger('user_id')->nullable(), $t->string('first_name'), $t->string('last_name')],
+            'users' => fn (Blueprint $t) => [$t->string('name')->nullable(), $t->integer('active')->default(1)],
+            'employees' => fn (Blueprint $t) => [$t->unsignedBigInteger('user_id')->nullable(), $t->string('first_name'), $t->string('last_name'), $t->smallInteger('status')->default(1)],
             'plans' => fn (Blueprint $t) => [
                 $t->unsignedBigInteger('academic_year_id'), $t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'),
                 $t->unsignedBigInteger('group_id'), $t->unsignedBigInteger('module_creation_id'),
@@ -160,6 +161,44 @@ class SurveyCatalogueApiTest extends TestCase
         // A personal tutor of 0 or none is not a person.
         $this->assertSame([['id' => 12, 'name' => 'GRACE HOPPER', 'hint' => '']], $this->choices(['level' => 'personal_tutor'])['data']);
         $this->assertSame(['HND Business'], $this->names(['level' => 'course', 'personal_tutor' => [12]]));
+    }
+
+    public function test_only_active_courses_semesters_groups_and_modules_are_offered(): void
+    {
+        // Group B switched off: only group A is left for HND Business in 2026 September.
+        DB::table('groups')->where('id', 103)->update(['active' => 0]);
+        $this->assertSame(['A'], $this->names(['level' => 'group', 'semester' => [64], 'course' => [1]]));
+
+        // Marketing switched off: gone, and so are the plans that taught it.
+        DB::table('course_modules')->where('id', 202)->update(['active' => 0]);
+        $this->assertSame(['Business Environment'], $this->names(['level' => 'module', 'course' => [1]]));
+        $this->assertSame(['ADA BYRON', 'GRACE HOPPER'], $this->names(['level' => 'tutor']));
+
+        // 2025 September not active (the SMS stores an empty value): its year has no plans left.
+        DB::table('term_declarations')->where('id', 60)->update(['is_active' => '']);
+        $this->assertSame(['2026/27'], $this->names(['level' => 'year']));
+        $this->assertSame(['2026 September'], $this->names(['level' => 'semester']));
+
+        // HND Computing switched off: its course, group and tutor go with it.
+        DB::table('courses')->where('id', 2)->update(['active' => 0]);
+        $this->assertSame(['HND Business'], $this->names(['level' => 'course']));
+        $this->assertSame([], $this->names(['level' => 'group', 'course' => [2]]));
+        $this->assertSame(['ADA BYRON'], $this->names(['level' => 'tutor']));
+    }
+
+    public function test_only_active_staff_are_offered_as_tutors_and_personal_tutors(): void
+    {
+        // Ada's latest HR record is no longer Active; Alan has no HR record and goes by his account.
+        DB::table('employees')->where('id', 2)->update(['status' => 0]);
+        $this->assertSame(['alan.t', 'GRACE HOPPER'], $this->names(['level' => 'tutor']));
+
+        DB::table('users')->where('id', 11)->update(['active' => 0]);
+        DB::table('users')->where('id', 12)->update(['deleted_at' => now()]);
+        $this->assertSame([], $this->names(['level' => 'tutor']));
+        $this->assertSame([], $this->names(['level' => 'personal_tutor']));
+
+        // The classes themselves stay: a tutor leaving does not hide the group.
+        $this->assertSame(['A', 'B'], $this->names(['level' => 'group', 'semester' => [64], 'course' => [1]]));
     }
 
     public function test_a_levels_own_filter_says_whether_an_answer_still_fits(): void

@@ -24,9 +24,15 @@ use Illuminate\Support\Facades\DB;
  * course before the semester or skip the year. A level's own filter limits it
  * to those ids, which is how LCC Survey checks a saved answer is still valid.
  *
- * Only live plans count: not deleted, and visible (`visibility = 1`, the eye on
- * the tree). Read-only and narrow: an id, a name and a short hint per choice,
- * never an email address or a student.
+ * Only live plans of active records count: the plan is not deleted and visible
+ * (`visibility = 1`, the eye on the tree), and its course (`courses.active`),
+ * semester (`term_declarations.is_active`), group (`groups.active`) and module
+ * (`course_modules.active`) are switched on and not deleted. So an academic year
+ * is offered only while it has such plans. Tutors and personal tutors must be
+ * active staff: `users.active`, and "Active" (status 1) on their latest HR record
+ * when they have one, as the plan editor and HR Portal list them. Read-only and
+ * narrow: an id, a name and a short hint per choice, never an email address or a
+ * student.
  *
  * Ids: years, semesters and courses use their own ids. A group is every group
  * with the same name in the same semester and course (the tree shows them as
@@ -80,10 +86,21 @@ class SurveyCatalogueController extends Controller
         ]);
     }
 
-    /** Live plans matching every filter given. */
+    /** Live plans of active records, matching every filter given. */
     private function plans(array $data): Builder
     {
-        $plans = DB::table('plans as p')->whereNull('p.deleted_at')->where('p.visibility', 1);
+        // Years, courses and semesters are a few dozen rows: read as lists first. As subqueries
+        // MySQL joins every course to every module before it reaches the plans (400 ms, not 15).
+        $years = DB::table('academic_years')->whereNull('deleted_at')->pluck('id')->all();
+        $courses = DB::table('courses')->whereNull('deleted_at')->where('active', 1)->pluck('id')->all();
+        // An enum('0','1'): compared as text, since the number 1 would mean its first value, '0'.
+        $semesters = DB::table('term_declarations')->whereNull('deleted_at')->where('is_active', '1')->pluck('id')->all();
+
+        $plans = DB::table('plans as p')->whereNull('p.deleted_at')->where('p.visibility', 1)
+            ->whereIn('p.academic_year_id', $years)->whereIn('p.course_id', $courses)->whereIn('p.term_declaration_id', $semesters)
+            ->whereIn('p.group_id', DB::table('groups')->select('id')->whereNull('deleted_at')->where('active', 1))
+            ->whereIn('p.module_creation_id', DB::table('module_creations as mc')->join('course_modules as cm', 'cm.id', '=', 'mc.course_module_id')
+                ->select('mc.id')->whereNull('mc.deleted_at')->whereNull('cm.deleted_at')->where('cm.active', 1));
         $columns = ['year' => 'p.academic_year_id', 'semester' => 'p.term_declaration_id', 'course' => 'p.course_id', 'tutor' => 'p.tutor_id', 'personal_tutor' => 'p.personal_tutor_id'];
         foreach ($columns as $level => $column) {
             if (! empty($data[$level])) {
@@ -157,13 +174,16 @@ class SurveyCatalogueController extends Controller
             ->map(fn ($r) => $this->row($r->id, $r->name, implode(' · ', array_filter([$r->code, $r->course]))))->all();
     }
 
-    /** Staff named as on their HR record (User::full_name), else their login name. */
+    /** Active staff, named as on their HR record (User::full_name), else their login name. */
     private function staff(Builder $plans, string $column): array
     {
         $rows = DB::table('users as u')
             ->leftJoin('employees as e', fn ($j) => $j->on('e.user_id', '=', 'u.id')
                 ->whereRaw('e.id = (select max(e2.id) from employees e2 where e2.user_id = u.id)'))
             ->whereIn('u.id', (clone $plans)->where($column, '>', 0)->select($column))
+            ->whereNull('u.deleted_at')->where('u.active', 1)
+            // employees.status 1 is HR Portal's "Active"; someone with no HR record goes by the account.
+            ->where(fn ($q) => $q->whereNull('e.id')->orWhere('e.status', 1))
             ->get(['u.id', 'u.name', 'e.first_name', 'e.last_name'])
             ->map(fn ($r) => $this->row($r->id, filled($r->first_name) ? strtoupper(trim($r->first_name.' '.$r->last_name)) : (string) $r->name))
             ->all();
