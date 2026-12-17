@@ -187,15 +187,15 @@ import IMask from "imask";
 
     /**
      * Worked AND on leave: the row shows the day total with its two parts. The leave
-     * part only follows the editor's leave adjustment when no leave-module day sits
-     * behind it - the attendance report pays that day's own hours regardless.
+     * part follows the editor's leave hours (base +/- adjustment), which is what the
+     * attendance report pays once the adjustment is saved.
      */
     function refreshDayTotal(id, parts) {
         const $total = rowOf(id).find(".js-row-total");
         if (!$total.length) return;
 
         if (parts.work !== undefined) $total.attr("data-work", parts.work);
-        if (parts.leave !== undefined && $total.attr("data-leave-fixed") !== "1") $total.attr("data-leave", parts.leave);
+        if (parts.leave !== undefined) $total.attr("data-leave", parts.leave);
 
         const work  = parseInt($total.attr("data-work"), 10) || 0;
         const leave = parseInt($total.attr("data-leave"), 10) || 0;

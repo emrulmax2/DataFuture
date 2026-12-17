@@ -523,7 +523,17 @@ class AttendanceReportController extends Controller
             $leaveExpandedTitle = '';
             if(isset($todayLeave->id) && $todayLeave->id > 0):
                 $leaveType = $todayLeave->leave_status;
-                $leaveHour = (isset($todayLeave->leaveDay->hour) && $todayLeave->leaveDay->hour > 0 ? $todayLeave->leaveDay->hour : (isset($todayLeave->leave_hour) && $todayLeave->leave_hour > 0 ? $todayLeave->leave_hour : 0));
+                /* A +/- leave adjustment saved on the daily attendance screen is
+                   folded into the row's leave_hour (e.g. a 05:00 leave day with
+                   +02:30 is stored as 07:30, and -07:30 zeroes it). Pay that
+                   adjusted figure, as the monthly list does; reading the leave
+                   module's own day hours first dropped the adjustment here. */
+                $leaveAdjusted = !in_array(trim((string) $todayLeave->leave_adjustment), ['', '00:00', '+00:00', '-00:00'], true);
+                if($leaveAdjusted):
+                    $leaveHour = max(0, (int) $todayLeave->leave_hour);
+                else:
+                    $leaveHour = (isset($todayLeave->leaveDay->hour) && $todayLeave->leaveDay->hour > 0 ? $todayLeave->leaveDay->hour : (isset($todayLeave->leave_hour) && $todayLeave->leave_hour > 0 ? $todayLeave->leave_hour : 0));
+                endif;
                 switch($todayLeave->leave_status):
                     case 1:
                         $dayClass .= 'hvRow expandRow';

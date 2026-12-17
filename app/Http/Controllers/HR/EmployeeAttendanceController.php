@@ -755,16 +755,14 @@ class EmployeeAttendanceController extends Controller
 
             // Worked hours AND leave on the same day. The editor offers to delete one
             // of them, because the monthly report pays both. Its leave figure is the
-            // one the report pays (the approved leave day's own hours first), which
-            // is not always leave_hour - an adjustment that zeroes leave_hour here
-            // does not stop the report counting the leave.
+            // one the report pays: the adjusted leave_hour once HR has saved a +/-
+            // leave adjustment, otherwise the approved leave day's own hours first.
             'has_work_and_leave' => $leaveStatus > 0 && ($workedMin > 0 || $systemIn !== ''),
             'work_hour_text'     => $this->calculateHourMinute($workedMin),
-            'leave_report_min'   => $leaveReportMin = ((int) ($atten->leaveDay->hour ?? 0) > 0 ? (int) $atten->leaveDay->hour : $leaveHour),
+            'leave_report_min'   => $leaveReportMin = ($this->signedMinutes($leaveAdjustment) !== 0
+                ? max(0, $leaveHour)
+                : ((int) ($atten->leaveDay->hour ?? 0) > 0 ? (int) $atten->leaveDay->hour : $leaveHour)),
             'leave_report_hour'  => $this->calculateHourMinute($leaveReportMin),
-            // The leave figure follows the editor's leave adjustment only when there is
-            // no leave-module day behind it (the report reads that day's own hours).
-            'leave_report_fixed' => (int) ($atten->leaveDay->hour ?? 0) > 0,
             'day_total_hour'     => $this->calculateHourMinute($workedMin + $leaveReportMin),
 
             'note'        => (string) ($atten->note ?: ''),
