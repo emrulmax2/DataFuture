@@ -1898,6 +1898,8 @@ Route::middleware('auth')->group(function() {
         Route::post('hr/attendance/update-break', 'updateBreak')->name('hr.attendance.update.break');
 
         Route::delete('hr/attendance/delete', 'destroy')->name('hr.attendance.destroy.all');
+        Route::post('hr/attendance/delete-work', 'deleteWork')->name('hr.attendance.delete.work');
+        Route::post('hr/attendance/delete-leave', 'deleteLeave')->name('hr.attendance.delete.leave');
         
         Route::post('hr/attendance/resyncronise', 'reSyncronise')->name('hr.attendance.re.sync');
 

@@ -457,6 +457,9 @@ class EmployeeAttendanceController extends Controller
             'date' => $timestamp,
             'theDate' => date('D jS F, Y', $timestamp),
             'rows' => $rows,
+            // HR Portal Privileges > Delete Attendance. Gates the editor's "Worked and on
+            // leave" block; the two delete endpoints check the same flag.
+            'canDeleteParts' => $this->canDeleteAttendance(),
             'counts' => [
                 'all'      => $rows->count(),
                 'issues'   => count($bucketIds['issues']),
@@ -749,6 +752,20 @@ class EmployeeAttendanceController extends Controller
             // which quietly re-applied the adjustment each time HR retyped it.
             'leave_base'       => $leaveHour - $this->signedMinutes($leaveAdjustment),
             'leave_hour_text'  => $atten->leaves_hour,
+
+            // Worked hours AND leave on the same day. The editor offers to delete one
+            // of them, because the monthly report pays both. Its leave figure is the
+            // one the report pays (the approved leave day's own hours first), which
+            // is not always leave_hour - an adjustment that zeroes leave_hour here
+            // does not stop the report counting the leave.
+            'has_work_and_leave' => $leaveStatus > 0 && ($workedMin > 0 || $systemIn !== ''),
+            'work_hour_text'     => $this->calculateHourMinute($workedMin),
+            'leave_report_min'   => $leaveReportMin = ((int) ($atten->leaveDay->hour ?? 0) > 0 ? (int) $atten->leaveDay->hour : $leaveHour),
+            'leave_report_hour'  => $this->calculateHourMinute($leaveReportMin),
+            // The leave figure follows the editor's leave adjustment only when there is
+            // no leave-module day behind it (the report reads that day's own hours).
+            'leave_report_fixed' => (int) ($atten->leaveDay->hour ?? 0) > 0,
+            'day_total_hour'     => $this->calculateHourMinute($workedMin + $leaveReportMin),
 
             'note'        => (string) ($atten->note ?: ''),
             'user_issues' => (int) ($atten->user_issues ?: 0),
@@ -1772,6 +1789,165 @@ class EmployeeAttendanceController extends Controller
         else:
             return response()->json(['suc' => 2, 'msg' => 'Something went wrong. Please try later.'], 200);
         endif;
+    }
+
+    /**
+     * A day can end up with BOTH worked hours and leave: an approved Authorised
+     * Paid (or holiday) day in the leave module, and a shift HR keyed in by hand
+     * for the same date. The payroll reports then pay both - the monthly detail
+     * report adds the leave day's own hours to the worked hours, so 8:30 worked
+     * plus 7:30 Authorised Paid comes out as 16:00.
+     *
+     * These two endpoints let HR keep one of them from the editor drawer.
+     */
+
+    /**
+     * Keeps the leave, drops the worked part. The row becomes the same shape the
+     * sync writes for a leave-only day: no recorded times, no worked hours, and
+     * the full leave figure back (an adjustment HR used to zero the leave out is
+     * undone, because the leave is now the only thing paying the day).
+     *
+     * The raw punch log (employee_attendance_lives) and the break punches are not
+     * touched - only this payroll row.
+     */
+    public function deleteWork(Request $request){
+        if(!$this->canDeleteAttendance()):
+            return response()->json(['msg' => 'You do not have the Delete Attendance permission.'], 403);
+        endif;
+        $attendance = EmployeeAttendance::with('leaveDay')->find((int) $request->id);
+        if(!$attendance):
+            return response()->json(['msg' => 'Attendance row not found.'], 404);
+        endif;
+        if((int) $attendance->leave_status < 1):
+            return response()->json(['msg' => 'This day has no leave, so deleting the attendance would leave nothing. Use Re-sync instead.'], 422);
+        endif;
+
+        $leaveDay = $attendance->leaveDay;
+        $leaveHour = ($leaveDay && $leaveDay->status === 'Active' && (int) $leaveDay->hour > 0)
+            ? (int) $leaveDay->hour
+            : max(0, (int) $attendance->leave_hour - $this->signedMinutes((string) $attendance->leave_adjustment));
+
+        $flags = $this->issueFlags($attendance);
+        foreach(['clockin_system', 'clockout_system', 'break_issue', 'work_leave', 'over_time'] as $flag):
+            unset($flags[$flag]);
+        endforeach;
+
+        $attendance->update([
+            'clockin_punch'    => '',
+            'clockin_system'   => '',
+            'clockout_punch'   => '',
+            'clockout_system'  => '',
+            'total_work_hour'  => 0,
+            'total_break'      => 0,
+            'adjustment'       => '+00:00',
+            'overtime_status'  => 0,
+            'leave_hour'       => $leaveHour,
+            'leave_adjustment' => '+00:00',
+            'user_issues'      => array_sum(array_map('intval', $flags)),
+            'isses_field'      => !empty($flags) ? base64_encode(serialize($flags)) : null,
+            'updated_by'       => auth()->user()->id,
+        ]);
+
+        return response()->json([
+            'msg' => 'The worked hours were removed. The day now counts only as '
+                .(self::LEAVE_NAMES[(int) $attendance->leave_status] ?? 'leave')
+                .' ('.$this->calculateHourMinute($leaveHour).').',
+        ], 200);
+    }
+
+    /**
+     * Keeps the worked hours, drops the leave. When the leave came from the leave
+     * module, that day is cancelled there too - the same way the leave module
+     * rejects a single day (day "In Active", the request "Canceled" once it has no
+     * active day left) - otherwise a re-sync would simply bring it back, and a
+     * holiday day would stay deducted from the allowance.
+     */
+    public function deleteLeave(Request $request){
+        if(!$this->canDeleteAttendance()):
+            return response()->json(['msg' => 'You do not have the Delete Attendance permission.'], 403);
+        endif;
+        $attendance = EmployeeAttendance::with('leaveDay')->find((int) $request->id);
+        if(!$attendance):
+            return response()->json(['msg' => 'Attendance row not found.'], 404);
+        endif;
+        if((int) $attendance->leave_status < 1):
+            return response()->json(['msg' => 'This day has no leave to delete.'], 422);
+        endif;
+        $hasWork = (int) $attendance->total_work_hour > 0
+            || ($attendance->clockin_system !== '' && $attendance->clockin_system !== null && $attendance->clockin_system !== '00:00');
+        if(!$hasWork):
+            return response()->json(['msg' => 'This day has no worked hours, so deleting the leave would leave nothing to pay.'], 422);
+        endif;
+
+        $leaveName = self::LEAVE_NAMES[(int) $attendance->leave_status] ?? 'leave';
+        $leaveCancelled = false;
+
+        DB::transaction(function () use ($attendance, &$leaveCancelled) {
+            $leaveDay = $attendance->leaveDay;
+            if($leaveDay):
+                $leaveDay->update(['status' => 'In Active', 'is_taken' => 0, 'updated_by' => auth()->user()->id]);
+
+                $leave = EmployeeLeave::find($leaveDay->employee_leave_id);
+                if($leave && !EmployeeLeaveDay::where('employee_leave_id', $leave->id)->where('status', 'Active')->exists()):
+                    $leave->update([
+                        'status'      => 'Canceled',
+                        'canceled_by' => auth()->user()->id,
+                        'canceled_at' => date('Y-m-d H:i:s'),
+                        'updated_by'  => auth()->user()->id,
+                    ]);
+                endif;
+                $leaveCancelled = true;
+            endif;
+
+            $flags = $this->issueFlags($attendance);
+            unset($flags['work_leave']);
+
+            $attendance->update([
+                'leave_status'          => 0,
+                'leave_hour'            => 0,
+                'leave_adjustment'      => '+00:00',
+                'employee_leave_day_id' => null,
+                'user_issues'           => array_sum(array_map('intval', $flags)),
+                'isses_field'           => !empty($flags) ? base64_encode(serialize($flags)) : null,
+                'updated_by'            => auth()->user()->id,
+            ]);
+        });
+
+        return response()->json([
+            'msg' => 'The '.$leaveName.' was removed from this day'
+                .($leaveCancelled ? ' and the leave day was cancelled in the leave module' : '')
+                .'. Only the worked hours ('.$this->calculateHourMinute((int) $attendance->total_work_hour).') now count.',
+        ], 200);
+    }
+
+    /**
+     * HR Portal Privileges > Delete Attendance, saved by employee-profile/privilege-new
+     * as permissions[...][hr_portal_delete_attendance]. Super admins always pass.
+     * Under PRIVILEGE_SOURCE=legacy the same switch is user_privileges hr_portal.del_attendance.
+     */
+    private function canDeleteAttendance(): bool
+    {
+        $user = auth()->user();
+        if (!$user):
+            return false;
+        endif;
+        if ($user->isSuperAdmin()):
+            return true;
+        endif;
+        if (config('privileges.source') === 'new'):
+            return $user->hasPerm('hr_portal_delete_attendance');
+        endif;
+
+        $priv = $user->priv();
+
+        return isset($priv['del_attendance']) && (int) $priv['del_attendance'] === 1;
+    }
+
+    private function issueFlags(EmployeeAttendance $attendance): array
+    {
+        $flags = !empty($attendance->isses_field) ? @unserialize(base64_decode($attendance->isses_field)) : [];
+
+        return is_array($flags) ? $flags : [];
     }
 
     public function reSyncronise(Request $request){

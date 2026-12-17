@@ -193,6 +193,37 @@
             <input type="hidden" class="leave_adjustment" name="attendance[{{ $r['id'] }}][leave_adjustment]" value="{{ $r['leave_adjustment'] }}"/>
         @endif
 
+        @if($r['has_work_and_leave'] && !empty($canDeleteParts))
+            {{-- Worked hours and leave on one day: the reports pay both. HR keeps one. --}}
+            <div class="att-group att-conflict">
+                <div class="att-group__title">Worked and on leave</div>
+                {{-- .att-hint is a flex row, so the sentence sits in ONE span - loose text
+                     and <strong>s would each become their own column. --}}
+                <p class="att-hint att-conflict__text">
+                    <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                    <span>This day has <strong>{{ $r['work_hour_text'] }}</strong> worked and
+                    <strong>{{ $r['leave_report_hour'] }}</strong> of {{ $r['leave_name'] }}.
+                    The attendance reports count both. Delete the one that should not be paid.</span>
+                </p>
+                <div class="att-group__row">
+                    <button type="button" class="att-btn att-btn--outline att-btn--sm att-btn--del js-delete-part"
+                            data-part="work" data-id="{{ $r['id'] }}" data-name="{{ $r['name'] }}"
+                            data-work="{{ $r['work_hour_text'] }}" data-leave="{{ $r['leave_report_hour'] }}"
+                            data-leave-name="{{ $r['leave_name'] }}" data-linked="{{ $r['leave_locked'] ? 1 : 0 }}"
+                            data-date="{{ date('l, jS F Y', strtotime($r['date'])) }}">
+                        <i data-lucide="clock" class="w-3.5 h-3.5"></i> Delete attendance
+                    </button>
+                    <button type="button" class="att-btn att-btn--outline att-btn--sm att-btn--del js-delete-part"
+                            data-part="leave" data-id="{{ $r['id'] }}" data-name="{{ $r['name'] }}"
+                            data-work="{{ $r['work_hour_text'] }}" data-leave="{{ $r['leave_report_hour'] }}"
+                            data-leave-name="{{ $r['leave_name'] }}" data-linked="{{ $r['leave_locked'] ? 1 : 0 }}"
+                            data-date="{{ date('l, jS F Y', strtotime($r['date'])) }}">
+                        <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i> Delete leave
+                    </button>
+                </div>
+            </div>
+        @endif
+
         <div class="att-group">
             <label class="att-field">
                 <span>Note</span>

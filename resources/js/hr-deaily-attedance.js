@@ -134,6 +134,7 @@ import IMask from "imask";
 
         $editor.find(".js-editor-hours").text(text);
         $row.find(".js-row-hours").html(text + "<small>hrs</small>");
+        refreshDayTotal(id, { work: minutes });
 
         // Clocking out before clocking in is never a real shift; block the save
         // rather than write a negative figure into payroll.
@@ -181,6 +182,27 @@ import IMask from "imask";
         const text = minuteToHourMinute(minutes);
         $editor.find(".js-editor-leave-hours").text(text);
         rowOf(id).find(".js-row-leave-hours").html(text + "<small>hrs</small>");
+        refreshDayTotal(id, { leave: minutes });
+    }
+
+    /**
+     * Worked AND on leave: the row shows the day total with its two parts. The leave
+     * part only follows the editor's leave adjustment when no leave-module day sits
+     * behind it - the attendance report pays that day's own hours regardless.
+     */
+    function refreshDayTotal(id, parts) {
+        const $total = rowOf(id).find(".js-row-total");
+        if (!$total.length) return;
+
+        if (parts.work !== undefined) $total.attr("data-work", parts.work);
+        if (parts.leave !== undefined && $total.attr("data-leave-fixed") !== "1") $total.attr("data-leave", parts.leave);
+
+        const work  = parseInt($total.attr("data-work"), 10) || 0;
+        const leave = parseInt($total.attr("data-leave"), 10) || 0;
+
+        $total.html(minuteToHourMinute(work + leave) + "<small>hrs</small>");
+        rowOf(id).find(".js-row-split-work").text(minuteToHourMinute(work));
+        rowOf(id).find(".js-row-split-leave").text(minuteToHourMinute(leave));
     }
 
     // "input" as well as "keyup": a pasted time fires no keystroke, and the old
@@ -710,6 +732,84 @@ import IMask from "imask";
             .attr("data-action", "RESYNC")
             .attr("data-id", $(this).attr("data-id"))
             .attr("data-date", $(this).attr("data-date"));
+    });
+
+    /* ------------------------------------------- worked AND on leave: keep one */
+
+    // Only rendered for users with the Delete Attendance permission.
+    const deletePartEl = document.querySelector("#deletePartModal");
+    const deletePartModal = deletePartEl ? tailwind.Modal.getOrCreateInstance(deletePartEl) : null;
+    const $delModal = $("#deletePartModal");
+
+    $(document).on("click", ".js-delete-part", function (e) {
+        e.preventDefault();
+        if (!deletePartModal) return;
+        const $btn      = $(this);
+        const isWork    = $btn.attr("data-part") === "work";
+        const work      = $btn.attr("data-work");
+        const leave     = $btn.attr("data-leave");
+        const leaveName = $btn.attr("data-leave-name");
+        const linked    = $btn.attr("data-linked") === "1";
+
+        $delModal.find(".js-del-title").text(isWork ? "Delete attendance" : "Delete leave");
+        $delModal.find(".js-del-confirm-label").text(isWork ? "Delete attendance" : "Delete leave");
+        $delModal.find(".js-del-name").text($btn.attr("data-name"));
+        $delModal.find(".js-del-date").text($btn.attr("data-date"));
+
+        $delModal.find(".js-del-remove-label").text(isWork ? "Worked hours" : leaveName);
+        $delModal.find(".js-del-remove-hours").text(isWork ? work : leave);
+        $delModal.find(".js-del-keep-label").text(isWork ? leaveName : "Worked hours");
+        $delModal.find(".js-del-keep-hours").text(isWork ? leave : work);
+
+        const notes = isWork
+            ? [
+                "The recorded clock in / out, the manual adjustment and the worked hours are cleared from this day.",
+                "The raw clock punches are kept, so a re-sync can rebuild the worked hours.",
+                "Any leave adjustment is reset, so the full " + leaveName + " counts.",
+            ]
+            : [
+                "The " + leaveName + " is removed from this day. The worked hours stay as they are.",
+                linked
+                    ? "The leave day is cancelled in the leave module too, so a re-sync will not bring it back. The employee is not emailed."
+                    : "This leave was classified here, not in the leave module, so nothing changes there.",
+            ];
+        $delModal.find(".js-del-notes").html(notes.map(function (n) { return "<li>" + $("<div>").text(n).html() + "</li>"; }).join(""));
+
+        $delModal.find(".js-del-confirm")
+            .attr("data-id", $btn.attr("data-id"))
+            .attr("data-part", isWork ? "work" : "leave");
+
+        deletePartModal.show();
+    });
+
+    $delModal.find(".js-del-confirm").on("click", function (e) {
+        e.preventDefault();
+        const $confirm = $(this);
+        const isWork = $confirm.attr("data-part") === "work";
+
+        busy($confirm, true);
+        $delModal.find("[data-tw-dismiss]").css("pointer-events", "none");
+
+        axios({
+            method: "post",
+            url: route(isWork ? "hr.attendance.delete.work" : "hr.attendance.delete.leave"),
+            data: { id: $confirm.attr("data-id") },
+            headers: { "X-CSRF-TOKEN": csrf() },
+        }).then(function (response) {
+            busy($confirm, false);
+            $delModal.find("[data-tw-dismiss]").css("pointer-events", "");
+            deletePartModal.hide();
+            closeDrawer();
+            notify(isWork ? "Attendance deleted" : "Leave deleted", response.data.msg, true);
+        }).catch(function (error) {
+            busy($confirm, false);
+            $delModal.find("[data-tw-dismiss]").css("pointer-events", "");
+            deletePartModal.hide();
+            const msg = error.response && error.response.data && error.response.data.msg
+                ? error.response.data.msg
+                : "Something went wrong and nothing was changed. Please try again or contact the administrator.";
+            warn("Could not delete", msg);
+        });
     });
 
     $("#confirmModal .agreeWith").on("click", function (e) {
