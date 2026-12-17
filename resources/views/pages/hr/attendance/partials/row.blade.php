@@ -13,7 +13,7 @@
     $isAbsence = $r['leave_status'] > 0 && !$r['has_punch'];
 @endphp
 
-<div class="att-row {{ $r['is_reviewed'] ? 'is-reviewed' : '' }} {{ $r['is_adjusted'] ? 'is-adjusted' : '' }}"
+<div class="att-row {{ $r['is_reviewed'] ? 'is-reviewed' : '' }} {{ $r['is_adjusted'] ? 'is-adjusted' : '' }} {{ $r['has_work_and_leave'] ? 'is-work-leave' : '' }}"
      id="attRow_{{ $r['id'] }}"
      data-id="{{ $r['id'] }}"
      data-employee="{{ $r['employee_id'] }}"
@@ -147,7 +147,18 @@
     {{-- hours, then the two things HR can do without leaving the list --}}
     <div class="att-row__end">
         <div class="att-hours">
-            @if($isAbsence)
+            @if($r['has_work_and_leave'])
+                {{-- Worked AND on leave: the day pays both, so show the total the attendance
+                     report pays, with the two parts under it. The JS keeps all three live
+                     as HR edits the times (worked) or the leave adjustment (leave). --}}
+                <div class="att-hours__value js-row-total"
+                     data-work="{{ $r['total_work_hour'] }}" data-leave="{{ $r['leave_report_min'] }}"
+                     data-leave-fixed="{{ $r['leave_report_fixed'] ? 1 : 0 }}">{{ $r['day_total_hour'] }}<small>hrs</small></div>
+                <div class="att-hours__split">
+                    <span><b class="js-row-split-work">{{ $r['work_hour_text'] }}</b> worked</span>
+                    <span class="att-hours__leave att-hours__leave--{{ $r['leave_status'] }}"><span class="att-hours__plus">+</span> <b class="js-row-split-leave">{{ $r['leave_report_hour'] }}</b> {{ $r['leave_name'] }}</span>
+                </div>
+            @elseif($isAbsence)
                 <div class="att-hours__value js-row-leave-hours">{{ $r['leave_hour_text'] }}<small>hrs</small></div>
                 <div class="att-hours__delta">Leave hours</div>
             @else

@@ -222,6 +222,73 @@
     </div>
     <!-- END: Warning Modal Content -->
 
+    <!-- BEGIN: Delete Attendance / Leave Modal -->
+    @if(!empty($canDeleteParts))
+    {{-- Opened from the editor's "Worked and on leave" block. The JS fills in which
+         part goes, which stays, and the hours; the server re-checks all of it. --}}
+    <div id="deletePartModal" class="modal att-modal att-page" data-tw-backdrop="static" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content att-modal__content">
+                <div class="att-modal__head">
+                    <div class="att-modal__heading">
+                        <div class="att-modal__eyebrow">Worked and on leave</div>
+                        <div class="att-modal__title js-del-title">Delete attendance</div>
+                    </div>
+                    <a data-tw-dismiss="modal" href="javascript:;" class="att-modal__close" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </a>
+                </div>
+
+                <div class="att-modal__body">
+                    <p class="att-del__lead">
+                        <strong class="js-del-name"></strong> · <span class="js-del-date"></span>
+                    </p>
+
+                    <div class="att-del__split">
+                        <div class="att-del__tile att-del__tile--remove">
+                            <div class="att-del__tag"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Removed</div>
+                            <div class="att-del__what js-del-remove-label"></div>
+                            <div class="att-del__hours js-del-remove-hours"></div>
+                        </div>
+                        <div class="att-del__tile att-del__tile--keep">
+                            <div class="att-del__tag"><i data-lucide="check" class="w-3.5 h-3.5"></i> Kept</div>
+                            <div class="att-del__what js-del-keep-label"></div>
+                            <div class="att-del__hours js-del-keep-hours"></div>
+                        </div>
+                    </div>
+
+                    <div class="att-del__result">
+                        <span>Paid for the day after this</span>
+                        <b class="js-del-keep-hours"></b>
+                    </div>
+
+                    <ul class="att-del__notes js-del-notes"></ul>
+                </div>
+
+                <div class="att-modal__foot">
+                    <button type="button" data-tw-dismiss="modal" class="att-btn att-btn--outline">
+                        <i data-lucide="x" class="w-4 h-4"></i> Cancel
+                    </button>
+                    <button type="button" class="att-btn att-btn--danger js-del-confirm" data-id="0" data-part="">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> <span class="js-del-confirm-label">Delete attendance</span>
+                        <svg class="att-spin" style="display:none;" width="16" viewBox="-2 -2 42 42" xmlns="http://www.w3.org/2000/svg" stroke="currentColor">
+                            <g fill="none" fill-rule="evenodd">
+                                <g transform="translate(1 1)" stroke-width="4">
+                                    <circle stroke-opacity=".5" cx="18" cy="18" r="18"></circle>
+                                    <path d="M36 18c0-9.94-8.06-18-18-18">
+                                        <animateTransform attributeName="transform" type="rotate" from="0 18 18" to="360 18 18" dur="1s" repeatCount="indefinite"></animateTransform>
+                                    </path>
+                                </g>
+                            </g>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+    <!-- END: Delete Attendance / Leave Modal -->
+
     <!-- BEGIN: Confirm Modal Content -->
     <div id="confirmModal" data-tw-backdrop="static" class="modal att-modal att-page" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog">

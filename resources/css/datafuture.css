@@ -21576,6 +21576,12 @@ body.employee-public-form-body .dataCollectionFormWrap {
 .att-page .att-row.is-adjusted,
 .att-page .att-row:hover,
 .att-page .att-row.is-open{ background:#fff; }
+/* Worked AND on leave the same day - paid twice until HR deletes one. Same amber as
+   the editor's "Worked and on leave" block. Before .is-invalid so negative hours stay red. */
+.att-page .att-row.is-work-leave{ background:rgb(253 244 231 / 60%); }
+.att-page .att-row.is-work-leave:hover,
+.att-page .att-row.is-work-leave.is-open{ background:rgb(253 244 231 / 90%); }
+.dark .att-page .att-row.is-work-leave{ background:rgba(192,125,36,.14); }
 .att-page .att-row.is-invalid{ background:var(--att-bad-bg); }
 
 /* The edge and the avatar ring carry the TIMELINE BAR's colour, so the accent on
@@ -21754,6 +21760,13 @@ body.employee-public-form-body .dataCollectionFormWrap {
 .att-page .att-hours__value{ font-family:var(--att-mono); font-size:17px; font-weight:700; color:var(--att-ink); letter-spacing:-.02em; }
 .att-page .att-hours__value small{ font-size:9.5px; color:#a8b7b5; font-weight:500; margin-left:3px; }
 .att-page .att-hours__delta{ font-size:10.5px; margin-top:2px; font-weight:500; color:var(--att-muted); }
+.att-page .att-hours__split{
+    display:flex; flex-direction:column; align-items:flex-end; gap:1px;
+    margin-top:3px; font-size:10.5px; font-weight:500; color:var(--att-muted); white-space:nowrap;
+}
+.att-page .att-hours__split b{ font-family:var(--att-mono); font-weight:700; color:var(--att-ink); }
+.att-page .att-hours__plus{ color:#a8b7b5; }
+.att-page .att-hours__leave b{ color:var(--att-accent); }
 .att-page .att-actions{ display:flex; gap:7px; align-items:center; }
 .att-page .att-status{
     display:inline-flex; align-items:center; gap:5px;
@@ -21864,6 +21877,35 @@ body.employee-public-form-body .dataCollectionFormWrap {
     font-size:15px; font-weight:700; color:var(--att-ink);
 }
 
+/* Delete attendance / leave dialog: what goes, what stays, what the day pays. */
+.att-page .att-del__lead{ margin:0 0 14px; font-size:13px; color:var(--att-muted); }
+.att-page .att-del__lead strong{ color:var(--att-ink); font-weight:700; }
+.att-page .att-del__split{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.att-page .att-del__tile{ border-radius:12px; padding:12px 14px; border:1px solid; }
+.att-page .att-del__tile--remove{ background:var(--att-bad-bg); border-color:rgba(192,57,43,.25); }
+.att-page .att-del__tile--keep{ background:var(--att-good-bg); border-color:rgba(31,138,91,.25); }
+.att-page .att-del__tag{
+    display:inline-flex; align-items:center; gap:5px;
+    font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+}
+.att-page .att-del__tile--remove .att-del__tag{ color:var(--att-bad); }
+.att-page .att-del__tile--keep .att-del__tag{ color:var(--att-good); }
+.att-page .att-del__what{ margin-top:8px; font-size:12px; font-weight:600; color:var(--att-ink); }
+.att-page .att-del__hours{
+    margin-top:2px; font-size:22px; font-weight:700; letter-spacing:-.01em;
+    font-family:ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--att-ink);
+}
+.att-page .att-del__tile--remove .att-del__hours{ text-decoration:line-through; text-decoration-color:var(--att-bad-bar); color:var(--att-bad); }
+.att-page .att-del__result{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    margin-top:12px; padding:11px 15px; border-radius:12px; background:#0f2d2a; color:#fff;
+}
+.att-page .att-del__result span{ font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:rgba(255,255,255,.7); }
+.att-page .att-del__result b{ font-size:18px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+.att-page .att-del__notes{ margin:14px 0 0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
+.att-page .att-del__notes li{ position:relative; padding-left:14px; font-size:12px; line-height:1.5; color:var(--att-muted); }
+.att-page .att-del__notes li::before{ content:""; position:absolute; left:2px; top:7px; width:5px; height:5px; border-radius:50%; background:var(--att-faint); }
+.att-page .att-modal__foot .att-btn--danger .att-spin{ margin-left:2px; }
 .dark .att-modal .modal-content{ background:#1b2635; }
 .dark .att-page .att-modal__close{ background:#233145; border-color:#3f4b5f; color:#cbd5e1; }
 .dark .att-page .att-input--readonly{ background:#1f2a3a; color:#e2e8f0; }
@@ -21937,6 +21979,16 @@ body.employee-public-form-body .dataCollectionFormWrap {
     text-transform:uppercase; color:var(--att-accent);
 }
 .att-page .att-group__row{ display:flex; gap:12px; }
+/* Worked hours and leave on the same day - the drawer's "keep one" block. */
+.att-page .att-conflict{ padding:12px 14px; border:1px solid var(--att-warn-bar); border-radius:10px; background:var(--att-warn-bg); }
+.att-page .att-conflict .att-group__title{ color:var(--att-warn); }
+.att-page .att-conflict .att-hint{ color:var(--att-warn); margin:0; }
+.att-page .att-conflict__text{ align-items:flex-start; }
+.att-page .att-conflict__text > svg{ flex:none; margin-top:2px; }
+.att-page .att-conflict__text strong{ font-weight:700; }
+.att-page .att-conflict .att-group__row .att-btn{ flex:1; justify-content:center; }
+.att-page .att-btn--del{ background:#fff; border-color:var(--att-bad-bar); color:var(--att-bad); }
+.att-page .att-btn--del:hover{ background:var(--att-bad-bg); border-color:var(--att-bad-bar); color:var(--att-bad); }
 .att-page .att-field{ flex:1; display:flex; flex-direction:column; gap:5px; min-width:0; }
 .att-page .att-field > span{ font-size:10.5px; color:var(--att-muted); }
 .att-page .att-readout{ font-family:var(--att-mono); font-size:15px; font-weight:600; color:var(--att-ink); padding:9px 0; }
@@ -22026,6 +22078,7 @@ body.employee-public-form-body .dataCollectionFormWrap {
     .att-page .att-legend{ width:100%; flex-wrap:wrap; }
     .att-page .att-row__end{ align-items:flex-start; flex-direction:column; }
     .att-page .att-hours{ text-align:left; }
+    .att-page .att-hours__split{ align-items:flex-start; }
     .att-monthly-toolbar__form,
     .att-monthly-toolbar__field,
     .att-monthly-toolbar__actions,
