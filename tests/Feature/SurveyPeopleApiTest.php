@@ -51,8 +51,13 @@ class SurveyPeopleApiTest extends TestCase
             'student_course_relations' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_creation_id'), $t->unsignedBigInteger('student_id'), $t->string('type')->nullable(), $t->tinyInteger('active')->default(1)],
             'student_proposed_courses' => fn (Blueprint $t) => [$t->unsignedBigInteger('student_course_relation_id')->nullable(), $t->unsignedBigInteger('semester_id')->nullable(), $t->tinyInteger('full_time')->default(0)],
             'groups' => fn (Blueprint $t) => [$t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'), $t->string('name')],
-            'plans' => fn (Blueprint $t) => [$t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'), $t->unsignedBigInteger('group_id')],
-            'assigns' => fn (Blueprint $t) => [$t->unsignedBigInteger('plan_id'), $t->unsignedBigInteger('student_id')],
+            'course_modules' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_id'), $t->string('name'), $t->string('code')->nullable()],
+            'module_creations' => fn (Blueprint $t) => [$t->unsignedBigInteger('course_module_id')],
+            'plans' => fn (Blueprint $t) => [
+                $t->unsignedBigInteger('term_declaration_id'), $t->unsignedBigInteger('course_id'), $t->unsignedBigInteger('group_id'),
+                $t->unsignedBigInteger('course_creation_id')->nullable(), $t->unsignedBigInteger('module_creation_id')->nullable(), $t->unsignedBigInteger('tutor_id')->nullable(), $t->unsignedBigInteger('personal_tutor_id')->nullable(),
+            ],
+            'assigns' => fn (Blueprint $t) => [$t->unsignedBigInteger('plan_id'), $t->unsignedBigInteger('student_id'), $t->tinyInteger('attendance')->nullable()],
         ];
         foreach ($tables as $name => $columns) {
             Schema::create($name, function (Blueprint $t) use ($columns) {
@@ -85,6 +90,8 @@ class SurveyPeopleApiTest extends TestCase
             ['id' => 1, 'student_user_id' => null, 'status_id' => 1, 'registration_no' => 'LCC0001', 'application_no' => 'A1', 'first_name' => 'Mary', 'last_name' => 'Seacole', 'date_of_birth' => '2001-02-03'],
             ['id' => 2, 'student_user_id' => 50, 'status_id' => 1, 'registration_no' => 'LCC0002', 'application_no' => 'A2', 'first_name' => 'Mary', 'last_name' => 'Anning', 'date_of_birth' => null],
             ['id' => 3, 'student_user_id' => null, 'status_id' => 2, 'registration_no' => 'LCC0003', 'application_no' => 'A3', 'first_name' => 'Isaac', 'last_name' => 'Newton', 'date_of_birth' => null],
+            // Admitted in January 2020; back in the September 2026 run (BUS-A) as well.
+            ['id' => 4, 'student_user_id' => null, 'status_id' => 1, 'registration_no' => 'LCC0004', 'application_no' => 'A4', 'first_name' => 'Ada', 'last_name' => 'Yonath', 'date_of_birth' => null],
         ]);
         DB::table('student_contacts')->insert([
             ['student_id' => 1, 'institutional_email' => 'lcc0001@lcc.ac.uk', 'personal_email' => 'mary.s@home.example'],
@@ -92,22 +99,40 @@ class SurveyPeopleApiTest extends TestCase
             ['student_id' => 3, 'institutional_email' => null, 'personal_email' => 'isaac@home.example'],
         ]);
         DB::table('semesters')->insert([['id' => 1, 'name' => 'September 2026'], ['id' => 2, 'name' => 'January 2020']]);
-        DB::table('term_declarations')->insert([['id' => 7, 'name' => 'Autumn 2026'], ['id' => 8, 'name' => 'Spring 2027']]);
+        DB::table('term_declarations')->insert([['id' => 7, 'name' => 'Autumn 2026'], ['id' => 8, 'name' => 'Spring 2027'], ['id' => 9, 'name' => 'Spring 2020']]);
         DB::table('courses')->insert([['id' => 1, 'name' => 'HND Business', 'active' => 1], ['id' => 2, 'name' => 'HND Computing', 'active' => 1], ['id' => 3, 'name' => 'HND Art (closed)', 'active' => 0]]);
-        DB::table('course_creations')->insert([['id' => 1, 'semester_id' => 1, 'course_id' => 1], ['id' => 2, 'semester_id' => 1, 'course_id' => 2]]);
+        DB::table('course_creations')->insert([['id' => 1, 'semester_id' => 1, 'course_id' => 1], ['id' => 2, 'semester_id' => 1, 'course_id' => 2], ['id' => 3, 'semester_id' => 2, 'course_id' => 1]]);
         DB::table('student_course_relations')->insert([
             ['id' => 1, 'course_creation_id' => 1, 'student_id' => 1, 'type' => 'UK', 'active' => 1],
             ['id' => 2, 'course_creation_id' => 1, 'student_id' => 2, 'type' => 'UK', 'active' => 1],
             ['id' => 3, 'course_creation_id' => 2, 'student_id' => 3, 'type' => 'OVERSEAS', 'active' => 1],
+            ['id' => 4, 'course_creation_id' => 3, 'student_id' => 4, 'type' => 'BOTH', 'active' => 1],
         ]);
         DB::table('student_proposed_courses')->insert([['student_course_relation_id' => 1, 'semester_id' => 1, 'full_time' => 0]]);
         DB::table('groups')->insert([
             ['id' => 1, 'term_declaration_id' => 7, 'course_id' => 1, 'name' => 'BUS-A'],
             ['id' => 2, 'term_declaration_id' => 7, 'course_id' => 1, 'name' => 'BUS-B'],
             ['id' => 3, 'term_declaration_id' => 8, 'course_id' => 2, 'name' => 'COM-A'],
+            ['id' => 4, 'term_declaration_id' => 9, 'course_id' => 1, 'name' => 'BUS-OLD'],
         ]);
-        DB::table('plans')->insert([['id' => 1, 'term_declaration_id' => 7, 'course_id' => 1, 'group_id' => 1], ['id' => 2, 'term_declaration_id' => 7, 'course_id' => 1, 'group_id' => 2]]);
-        DB::table('assigns')->insert([['plan_id' => 1, 'student_id' => 1], ['plan_id' => 2, 'student_id' => 2]]);
+        DB::table('course_modules')->insert([['id' => 201, 'course_id' => 1, 'name' => 'Business Environment', 'code' => 'BE5'], ['id' => 202, 'course_id' => 1, 'name' => 'Marketing', 'code' => 'MK5']]);
+        // Business Environment runs in two terms: two creations, one module.
+        DB::table('module_creations')->insert([['id' => 301, 'course_module_id' => 201], ['id' => 302, 'course_module_id' => 202], ['id' => 303, 'course_module_id' => 201]]);
+        // Classes of the September 2026 run (course creation 1), and one of the January 2020 run (3).
+        $plan = fn (array $row) => ['term_declaration_id' => 7, 'course_id' => 1, 'course_creation_id' => 1, 'module_creation_id' => null, 'tutor_id' => null, 'personal_tutor_id' => null, ...$row];
+        DB::table('plans')->insert([
+            // BUS-A: Business Environment with Ada, personal tutor Alan. BUS-B: Business Environment with Ada, Marketing with Alan.
+            $plan(['id' => 1, 'group_id' => 1, 'module_creation_id' => 301, 'tutor_id' => 10, 'personal_tutor_id' => 11]),
+            $plan(['id' => 2, 'group_id' => 2, 'module_creation_id' => 301, 'tutor_id' => 10]),
+            $plan(['id' => 3, 'group_id' => 2, 'module_creation_id' => 302, 'tutor_id' => 11]),
+            $plan(['id' => 4, 'term_declaration_id' => 9, 'course_creation_id' => 3, 'group_id' => 4, 'module_creation_id' => 303, 'tutor_id' => 10]),
+        ]);
+        $assign = fn (int $plan, int $student, ?int $attendance = null) => ['plan_id' => $plan, 'student_id' => $student, 'attendance' => $attendance];
+        DB::table('assigns')->insert([
+            $assign(1, 1), $assign(2, 2, 1), $assign(3, 2), $assign(4, 4), $assign(1, 4),
+            // Isaac's attendance on BUS-B is switched off: the tree does not count him (0/1).
+            $assign(2, 3, 0),
+        ]);
     }
 
     private function search(string $method, array $query = [])
@@ -170,10 +195,10 @@ class SurveyPeopleApiTest extends TestCase
     public function test_group_search_finds_the_students_assigned_to_a_master_group_in_a_term(): void
     {
         $result = $this->search('groupStudents', ['attendance' => [7], 'group' => ['BUS-A']]);
-        $this->assertSame([1], array_column($result['data'], 'id'));
+        $this->assertSame([4, 1], array_column($result['data'], 'id'));
 
-        // By name: Mary Anning before Mary Seacole.
-        $this->assertSame([2, 1], array_column($this->search('groupStudents', ['attendance' => [7]])['data'], 'id'));
+        // By name: Ada, then Mary Anning before Mary Seacole. Isaac's attendance is switched off.
+        $this->assertSame([4, 2, 1], array_column($this->search('groupStudents', ['attendance' => [7]])['data'], 'id'));
         $this->assertSame([3], array_column($this->search('groupStudents', ['type' => ['OVERSEAS']])['data'], 'id'));
         $this->assertSame(['total' => 0, 'shown' => 0], $this->search('groupStudents', ['attendance' => [8]])['meta']);
     }
@@ -198,9 +223,67 @@ class SurveyPeopleApiTest extends TestCase
         $this->assertSame(['UK', 'BOTH', 'OVERSEAS'], $options['student_types']);
     }
 
+    public function test_groups_follow_intake_course_and_attendance_semester(): void
+    {
+        // Intake alone is enough now. It is the class's run, as on the plan tree: Ada (January
+        // 2020 intake) sitting in BUS-A does not put BUS-A under January 2020.
+        $this->assertSame(['BUS-OLD'], $this->search('groups', ['intake' => [2]])['data']);
+        $this->assertSame(['BUS-A', 'BUS-B'], $this->search('groups', ['intake' => [1]])['data']);
+        $this->assertSame(['BUS-A', 'BUS-B', 'BUS-OLD'], $this->search('groups', ['course' => [1]])['data']);
+        $this->assertSame(['BUS-A', 'BUS-B'], $this->search('groups', ['intake' => [1], 'course' => [1], 'attendance' => [7]])['data']);
+        $this->assertSame([], $this->search('groups', ['intake' => [2], 'attendance' => [7]])['data']);
+    }
+
+    public function test_modules_then_tutors_and_personal_tutors_follow_the_groups_chosen(): void
+    {
+        $this->assertSame(['Business Environment', 'Marketing'], array_column($this->search('classOptions', ['level' => 'module', 'attendance' => [7], 'group' => ['BUS-B']])['data'], 'name'));
+        $this->assertSame([['id' => 201, 'name' => 'Business Environment', 'hint' => 'BE5 · HND Business']], $this->search('classOptions', ['level' => 'module', 'group' => ['BUS-A'], 'attendance' => [7]])['data']);
+        // A list is not narrowed by its own choices.
+        $this->assertCount(2, $this->search('classOptions', ['level' => 'module', 'group' => ['BUS-B'], 'module' => [202]])['data']);
+
+        $tutors = fn (array $q) => array_column($this->search('classOptions', ['level' => 'tutor', 'group' => ['BUS-B'], ...$q])['data'], 'name');
+        $this->assertSame(['ADA LOVELACE', 'ALAN TURING'], $tutors([]));
+        $this->assertSame(['ALAN TURING'], $tutors(['module' => [202]]));
+        $this->assertSame(['ALAN TURING'], array_column($this->search('classOptions', ['level' => 'personal_tutor', 'attendance' => [7]])['data'], 'name'));
+    }
+
+    public function test_class_lists_need_a_choice_before_them(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->search('classOptions', ['level' => 'module']);
+    }
+
+    public function test_module_and_tutors_narrow_the_group_search_to_one_class_plan_each(): void
+    {
+        $found = fn (array $q) => array_column($this->search('groupStudents', ['attendance' => [7], ...$q])['data'], 'id');
+        $this->assertSame([4, 2, 1], $found(['module' => [201]]));
+        // Only Mary Anning (BUS-B) takes Marketing.
+        $this->assertSame([2], $found(['module' => [202]]));
+        $this->assertSame([2], $found(['tutor' => [11]]));
+        $this->assertSame([4, 1], $found(['personal_tutor' => [11]]));
+        // Together, on the same class: nobody has Marketing with Ada.
+        $this->assertSame([], $found(['module' => [202], 'tutor' => [10]]));
+        // Module alone is a filter: everyone taught Business Environment, in any term.
+        $this->assertSame([4, 2, 1], array_column($this->search('groupStudents', ['module' => [201]])['data'], 'id'));
+    }
+
+    public function test_a_group_finds_the_students_the_tree_lists_for_it_whatever_their_own_intake(): void
+    {
+        $found = fn (array $q) => array_column($this->search('groupStudents', $q)['data'], 'id');
+        // The September 2026 run's BUS-A: Ada (admitted January 2020) and Mary Seacole.
+        $this->assertSame([4, 1], $found(['intake' => [1], 'group' => ['BUS-A']]));
+        // The January 2020 run has only BUS-OLD.
+        $this->assertSame([4], $found(['intake' => [2]]));
+        // Switched-off attendance is left out, as the tree's first count does.
+        $this->assertSame([], $found(['group' => ['BUS-B'], 'status' => [2]]));
+        // Type and status narrow a class with the report's rules; on their own they search as before.
+        $this->assertSame([4], $found(['attendance' => [7], 'type' => ['BOTH']]));
+        $this->assertSame([3], $found(['type' => ['OVERSEAS']]));
+    }
+
     public function test_every_route_needs_a_client_token_with_the_survey_people_scope(): void
     {
-        foreach (['options', 'groups', 'employees', 'students', 'group-students'] as $path) {
+        foreach (['options', 'groups', 'class-options', 'employees', 'students', 'group-students'] as $path) {
             $route = Route::getRoutes()->match(Request::create("/api/survey/people/{$path}", 'GET'));
             $this->assertContains('client.credentials:sms.survey-people.read', $route->gatherMiddleware(), $path);
         }

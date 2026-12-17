@@ -33,10 +33,13 @@ class StudentAPIPerformanceResource extends JsonResource
         foreach ($termSet as $term) {
             $termId = $term->id;
             $averageAttendance = isset($termAttendanceCount[$termId]['avg']) ? (float) $termAttendanceCount[$termId]['avg'] : 0.0;
-                        
+
+            // Bands are whole numbers with gaps (65–74, 75–84), so round first, as the SMS
+            // performance page does; 74.44 would otherwise match no band and score 0.
+            $roundedAttendance = round($averageAttendance);
             $attendanceCriteriaFound = $attendanceCriteriaList
-                ->first(function ($criteria) use ($averageAttendance) {
-                    return $criteria->range_from <= $averageAttendance && $criteria->range_to >= $averageAttendance;
+                ->first(function ($criteria) use ($roundedAttendance) {
+                    return $criteria->range_from <= $roundedAttendance && $criteria->range_to >= $roundedAttendance;
                 });
 
             $attendanceCriteriaPoint = (float) ($attendanceCriteriaFound->point ?? 0);

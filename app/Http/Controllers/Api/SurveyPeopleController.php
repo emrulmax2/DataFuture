@@ -27,6 +27,13 @@ use Illuminate\Validation\ValidationException;
  * application number and status: a search box on another system is not the
  * place to confirm someone's date of birth or post code.
  *
+ * Group Search goes intake, course, attendance semester, master group, then
+ * module and tutor or personal tutor, each list narrowed by the choices before
+ * it (groups(), classOptions()), as Course Management › Plans › Tree shows the
+ * classes. Students are found through `assigns`: the students actively assigned
+ * (attendance not 0, the tree's first count) to a class plan that matches every
+ * class filter at once.
+ *
  * Which email: for staff the college login (users.email), then the
  * employment's work address, then the personal one; for students the
  * institutional address, then the student login, then the personal one, the
@@ -59,26 +66,55 @@ class SurveyPeopleController extends Controller
         ]);
     }
 
-    /** Master group names taught in the chosen attendance semesters and/or courses (names repeat across terms). */
+    /** Master group names with classes for the chosen intake, course and attendance semester (names repeat across terms). */
     public function groups(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'attendance' => ['nullable', 'array', 'max:50'],
-            'attendance.*' => ['integer', 'min:1'],
-            'course' => ['nullable', 'array', 'max:100'],
-            'course.*' => ['integer', 'min:1'],
-        ]);
-        if (empty($data['attendance']) && empty($data['course'])) {
-            throw ValidationException::withMessages(['attendance' => 'Choose an attendance semester or a course first.']);
+        $data = $request->validate(array_intersect_key($this->classRules(), array_flip(['intake', 'intake.*', 'course', 'course.*', 'attendance', 'attendance.*'])));
+        if (empty($data['intake']) && empty($data['attendance']) && empty($data['course'])) {
+            throw ValidationException::withMessages(['attendance' => 'Choose an intake, a course or an attendance semester first.']);
         }
 
         $names = DB::table('groups')->whereNull('deleted_at')
-            ->when($data['attendance'] ?? [], fn ($q, $ids) => $q->whereIn('term_declaration_id', $ids))
-            ->when($data['course'] ?? [], fn ($q, $ids) => $q->whereIn('course_id', $ids))
+            ->whereIn('id', $this->classPlans($data)->select('p.group_id'))
             ->whereNotNull('name')->where('name', '!=', '')
             ->distinct()->orderBy('name')->pluck('name');
 
         return response()->json(['data' => $names->values()]);
+    }
+
+    /**
+     * Group Search's later lists: the modules taught to the chosen groups, then their tutors
+     * and personal tutors, from the class plans that match the choices so far. A list is not
+     * narrowed by its own choices. Tutors are listed as on the plans, past staff included, since
+     * the search may be about an earlier term.
+     */
+    public function classOptions(Request $request): JsonResponse
+    {
+        $data = $request->validate(['level' => ['required', 'in:module,tutor,personal_tutor'], ...$this->classRules()]);
+        if (empty($data['group']) && empty($data['attendance']) && empty($data['course']) && empty($data['intake'])) {
+            throw ValidationException::withMessages(['group' => 'Choose a group first.']);
+        }
+        $plans = $this->classPlans([...$data, $data['level'] => []]);
+
+        if ($data['level'] === 'module') {
+            $rows = DB::table('course_modules as cm')->leftJoin('courses as c', 'c.id', '=', 'cm.course_id')
+                ->whereIn('cm.id', DB::table('module_creations')->select('course_module_id')->whereIn('id', (clone $plans)->select('p.module_creation_id')))
+                ->orderBy('cm.name')->orderBy('cm.id')->get(['cm.id', 'cm.name', 'cm.code', 'c.name as course'])
+                ->map(fn ($r) => ['id' => (int) $r->id, 'name' => trim((string) $r->name), 'hint' => implode(' · ', array_filter([trim((string) $r->code), trim((string) $r->course)]))])
+                ->all();
+        } else {
+            $column = $data['level'] === 'tutor' ? 'p.tutor_id' : 'p.personal_tutor_id';
+            $rows = DB::table('users as u')
+                ->leftJoin('employees as e', fn ($j) => $j->on('e.user_id', '=', 'u.id')
+                    ->whereRaw('e.id = (select max(e2.id) from employees e2 where e2.user_id = u.id)'))
+                ->whereIn('u.id', (clone $plans)->where($column, '>', 0)->select($column))
+                ->get(['u.id', 'u.name', 'e.first_name', 'e.last_name'])
+                ->map(fn ($r) => ['id' => (int) $r->id, 'name' => filled($r->first_name) ? trim($r->first_name.' '.$r->last_name) : trim((string) $r->name), 'hint' => ''])
+                ->all();
+            usort($rows, fn ($a, $b) => [mb_strtolower($a['name']), $a['id']] <=> [mb_strtolower($b['name']), $b['id']]);
+        }
+
+        return response()->json(['data' => array_values($rows)]);
     }
 
     /** HR Portal › All Employees: name or email, department, active / inactive. */
@@ -178,21 +214,16 @@ class SurveyPeopleController extends Controller
     }
 
     /**
-     * /student › Group Search: intake semester, attendance semester, course, master group,
-     * evening / weekend, student type and status. Students are picked by the Student Result
-     * Report's query, which is the old group search with its known bugs fixed.
+     * /student › Group Search, in the order of the class plan tree: the students actively
+     * assigned to a class plan that matches every class filter given (intake, course,
+     * attendance semester, master group, module, tutor, personal tutor), so a group finds the
+     * students the tree lists for it. Evening / weekend, student type and status narrow them
+     * with the Student Result Report's rules; on their own they search as that report does.
      */
     public function groupStudents(Request $request, StudentResultReport $report): JsonResponse
     {
         $data = $request->validate([
-            'intake' => ['nullable', 'array', 'max:50'],
-            'intake.*' => ['integer', 'min:1'],
-            'attendance' => ['nullable', 'array', 'max:50'],
-            'attendance.*' => ['integer', 'min:1'],
-            'course' => ['nullable', 'array', 'max:100'],
-            'course.*' => ['integer', 'min:1'],
-            'group' => ['nullable', 'array', 'max:100'],
-            'group.*' => ['string', 'max:191'],
+            ...$this->classRules(),
             'evening' => ['nullable', 'in:Yes,No'],
             'type' => ['nullable', 'array', 'max:3'],
             'type.*' => ['in:'.implode(',', StudentResultReport::TYPES)],
@@ -200,12 +231,25 @@ class SurveyPeopleController extends Controller
             'status.*' => ['integer', 'min:1'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_LIMIT],
         ]);
-        $filters = StudentResultReport::filters($data);
-        if (! StudentResultReport::chosen($filters)) {
+        $byClass = array_filter(array_intersect_key($data, array_flip(['intake', 'course', 'attendance', 'group', 'module', 'tutor', 'personal_tutor'])));
+        // Evening / weekend, type and status only: the report's student rules.
+        $narrow = StudentResultReport::filters(array_intersect_key($data, array_flip(['evening', 'type', 'status'])));
+        if ($byClass === [] && ! StudentResultReport::chosen($narrow)) {
             throw ValidationException::withMessages(['intake' => 'Choose at least one filter.']);
         }
 
-        $ids = array_keys($report->students($filters));
+        if ($byClass !== []) {
+            // As the tree counts a class: everyone assigned whose attendance is not switched off.
+            $ids = DB::table('assigns')->whereNull('deleted_at')
+                ->where(fn ($q) => $q->whereNull('attendance')->orWhere('attendance', '!=', 0))
+                ->whereIn('plan_id', $this->classPlans($data)->select('p.id'))
+                ->distinct()->pluck('student_id')->map(fn ($id) => (int) $id)->all();
+            if ($ids !== [] && StudentResultReport::chosen($narrow)) {
+                $ids = array_values(array_intersect($ids, array_keys($report->students($narrow))));
+            }
+        } else {
+            $ids = array_keys($report->students($narrow));
+        }
         if ($ids === []) {
             return $this->people(collect(), 0);
         }
@@ -218,6 +262,56 @@ class SurveyPeopleController extends Controller
         });
 
         return $this->studentPeople($query, $this->limit($data));
+    }
+
+    /** Group Search's class filters, in its order. Groups are names, as /student matches them. */
+    private function classRules(): array
+    {
+        return [
+            'intake' => ['nullable', 'array', 'max:50'],
+            'intake.*' => ['integer', 'min:1'],
+            'course' => ['nullable', 'array', 'max:100'],
+            'course.*' => ['integer', 'min:1'],
+            'attendance' => ['nullable', 'array', 'max:50'],
+            'attendance.*' => ['integer', 'min:1'],
+            'group' => ['nullable', 'array', 'max:100'],
+            'group.*' => ['string', 'max:191'],
+            'module' => ['nullable', 'array', 'max:200'],
+            'module.*' => ['integer', 'min:1'],
+            'tutor' => ['nullable', 'array', 'max:200'],
+            'tutor.*' => ['integer', 'min:1'],
+            'personal_tutor' => ['nullable', 'array', 'max:200'],
+            'personal_tutor.*' => ['integer', 'min:1'],
+        ];
+    }
+
+    /**
+     * Class plans (not deleted) matching every class filter given: intake, attendance semester,
+     * course, master group (by name), module (the course module, in whichever term), tutor and
+     * personal tutor. The intake is the class's own: the semester of the course creation the
+     * plan belongs to, which is how the tree files a class under "2026 September". It is not the
+     * students' admission intake: a group of May starters is taught in the September run.
+     */
+    private function classPlans(array $data): Builder
+    {
+        $ints = fn (string $key) => array_map('intval', (array) ($data[$key] ?? []));
+        $plans = DB::table('plans as p')->whereNull('p.deleted_at');
+        foreach (['attendance' => 'p.term_declaration_id', 'course' => 'p.course_id', 'tutor' => 'p.tutor_id', 'personal_tutor' => 'p.personal_tutor_id'] as $key => $column) {
+            if ($ints($key) !== []) {
+                $plans->whereIn($column, $ints($key));
+            }
+        }
+        if (! empty($data['group'])) {
+            $plans->whereIn('p.group_id', DB::table('groups')->whereNull('deleted_at')->whereIn('name', array_map('strval', $data['group']))->select('id'));
+        }
+        if ($ints('module') !== []) {
+            $plans->whereIn('p.module_creation_id', DB::table('module_creations')->whereNull('deleted_at')->whereIn('course_module_id', $ints('module'))->select('id'));
+        }
+        if ($ints('intake') !== []) {
+            $plans->whereIn('p.course_creation_id', DB::table('course_creations')->whereNull('deleted_at')->whereIn('semester_id', $ints('intake'))->select('id'));
+        }
+
+        return $plans;
     }
 
     /** Students not deleted, with the contact row and login needed for the email. */

@@ -170,13 +170,22 @@ class ApplicanESignatureController extends Controller
         if(!$oldSignature):
             $commonSmtp = ComonSmtp::where('is_default', 1)->first();
 
-            $admin = AdminESignature::with('user')->where('applicant_id', $applicant_id)->first();
+            $admin = AdminESignature::with('user')->where('applicant_id', $applicant_id)->latest('id')->first();
+
+            // A request sent by automation is sent as the "System" user; nobody reads that
+            // mailbox, so the admissions inbox hears about the signature instead.
+            $sentByAutomation = !$admin || !$admin->user
+                || (int) $admin->user_id === (int) config('tasks.esignature_user_id', 1);
+            $notifyEmail = $sentByAutomation
+                ? (string) config('tasks.esignature_accepted_email', 'admission@lcc.ac.uk')
+                : $admin->user->email;
+            $notifyName = $sentByAutomation ? 'Admissions Team' : $admin->user->name;
 
             $esignEvent =  ApplicantESignatureEvent::create([
                 'applicant_id' => $applicant_id,
                 'user_type' => 'user',
                 'event_type' => EsignEventType::EMAIL_SENT->value,
-                'event_description' => "{$admin->user->email} was notified by email",
+                'event_description' => "{$notifyEmail} was notified by email",
                 'extra_field' => ['opened' => false],
             ]);
 
@@ -194,7 +203,7 @@ class ApplicanESignatureController extends Controller
 
             $trackingUrl = route('tracking.email.open', $esignEvent->id);
 
-            $MAILHTML = '<p>Dear ' . $admin->user->name . ',</p>';
+            $MAILHTML = '<p>Dear ' . e($notifyName) . ',</p>';
             $MAILHTML .= '<p>An e-signature has been accepted.</p>';
             $MAILHTML .= '<p>Please click the button below to view the document:</p>';
             $MAILHTML .= '<img src="' . $trackingUrl . '" width="1" height="1" style="display:none;" alt="" />';
@@ -209,7 +218,7 @@ class ApplicanESignatureController extends Controller
             $MAILHTML .= '<p style="text-align:center;">' . $documentUrl . '</p>';
             $MAILHTML .= '<p>Best regards,<br>London Churchill College</p>';
 
-            UserMailerJob::dispatch($configuration, [$admin->user->email], new CommunicationSendMail('E-Signature Accepted', $MAILHTML, []));
+            UserMailerJob::dispatch($configuration, [$notifyEmail], new CommunicationSendMail('E-Signature Accepted', $MAILHTML, []));
 
             
         endif;
