@@ -170,6 +170,9 @@ import Chart from "chart.js/auto";
         subjectType: btn.dataset.subjectType, subjectId: btn.dataset.subjectId, subjectLabel: btn.dataset.subjectLabel,
     })));
 
+    // Print (Student Analysis): the whole timeline is already on the page; the print stylesheet does the rest.
+    document.querySelectorAll("[data-aim-print]").forEach((btn) => btn.addEventListener("click", () => window.print()));
+
     /* ---------------------------------------------------------------- Evidence panel */
 
     const LABELS = {

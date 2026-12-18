@@ -9,6 +9,7 @@ use App\Services\AttendanceIntegrity\Lookup;
 use App\Services\AttendanceIntegrity\ReportExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Facades\Excel;
 
 /**
@@ -35,8 +36,12 @@ class ReportController extends IntegrityBaseController
     public function export(Request $request, string $report)
     {
         IntegrityAccess::authorize('export');
-        abort_unless(isset(ReportExporter::REPORTS[$report]) || in_array($report, ['records', 'findings'], true), 404);
-        $format = in_array($request->input('format'), ['xlsx', 'csv', 'pdf'], true) ? $request->input('format') : 'xlsx';
+        abort_unless(isset(ReportExporter::REPORTS[$report]) || in_array($report, ['records', 'findings', 'student_timeline'], true), 404);
+        if ($report === 'student_timeline') {
+            IntegrityAccess::authorize('view_students');
+        }
+        $formats = $report === 'student_timeline' ? ['xlsx', 'csv'] : ['xlsx', 'csv', 'pdf'];
+        $format = in_array($request->input('format'), $formats, true) ? $request->input('format') : 'xlsx';
         @set_time_limit(300);
 
         $f = Filters::fromRequest($request);
@@ -50,6 +55,14 @@ class ReportController extends IntegrityBaseController
         ];
         foreach ($f->describe() as $label => $value) {
             $header[] = ['Filter: '.$label, $value];
+        }
+        if (! empty($built['summary'])) {
+            $header[] = [];
+            $header[] = ['Summary', 'Under the filters above'];
+            foreach ($built['summary'] as [$label, $value]) {
+                $header[] = [$label, $value];
+            }
+            $header[] = [];
         }
         foreach ($built['notes'] as $i => $note) {
             $header[] = [$i === 0 ? 'Notes' : '', $note];
@@ -80,6 +93,9 @@ class ReportController extends IntegrityBaseController
             }, $name.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
         }
 
-        return Excel::download(new ArrayCollectionExport($sheet, mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]+/', ' ', $built['title']), 0, 31)), $name.'.xlsx');
+        $sheetTitle = mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]+/', ' ', $built['sheet'] ?? $built['title']), 0, 31);
+
+        // Strict null comparison keeps zero counts as 0; without it Laravel Excel writes them as empty cells.
+        return Excel::download(new class($sheet, $sheetTitle) extends ArrayCollectionExport implements WithStrictNullComparison {}, $name.'.xlsx');
     }
 }

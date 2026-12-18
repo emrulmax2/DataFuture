@@ -51,6 +51,8 @@ class ReportExporter
                 return self::records($f, (string) ($options['metric'] ?? 'recorded'));
             case 'findings':
                 return self::findings($f, 'All Findings', 'Every finding under the filters.');
+            case 'student_timeline':
+                return self::studentTimeline($f);
             default:
                 $rule = ['retrospective' => 'retrospective', 'bulk' => 'bulk_entry', 'patterns' => 'staff_student', 'timetable' => 'timetable'][$report] ?? null;
                 abort_unless($rule, 404);
@@ -248,6 +250,87 @@ class ReportExporter
             'notes' => ['Each record keeps only its first and last editor; earlier changes appear in the attendance history from the day it was switched on.', 'Times are UK time.'],
             'headings' => ['Class date', 'Day', 'Time', 'Module', 'Group', 'Class type', 'Class teacher', 'Registration no', 'Student', 'Status', 'First entered by', 'First entered (UK)',
                 'Entered after the class', 'Last changed by', 'Last changed (UK)', 'Changer teaches the class', 'Deleted (UK)', 'Note'],
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Student Analysis > one student: the page's timeline, one row per class date, with
+     * the summary tiles. Built exactly as AnalysisController::studentShow builds the page
+     * (same Metrics calls in the same order), so the file and the screen cannot differ.
+     */
+    private static function studentTimeline(Filters $f): array
+    {
+        $student = (int) $f->student;
+        abort_unless($student && DB::table('students')->where('id', $student)->exists(), 404);
+
+        $one = clone $f;
+        $one->student = $student;
+        $row = collect(Metrics::studentRows($one))->firstWhere('student_id', $student);
+        $timeline = Metrics::studentTimeline(clone $one, $student);
+        $score = Scoring::subjects('student', $one)[$student] ?? null;
+        $who = Lookup::students([$student])[$student] ?? ['registration_no' => '', 'name' => ''];
+
+        $n = fn ($v) => $v === null ? '' : $v;
+        $summary = [
+            ['Student', trim($who['registration_no'].' '.$who['name'])],
+            ['Student ID', $student],
+            ['Class dates listed', count($timeline)],
+        ];
+        if ($row) {
+            $summary = array_merge($summary, [
+                ['Scheduled classes', $n($row['scheduled'])],
+                ['Attendance rate (%)', $n($row['rate'])],
+                ['Present (P / O)', $n($row['present'])],
+                ['Absent', $n($row['absent'])],
+                ['Late', $n($row['late'])],
+                ['Excused (E / M / H)', $n($row['excused'])],
+                ['Entered over 24h after the class', $n($row['late_entered'])],
+                ['Absent changed to Present', $n($row['positive'])],
+                ['Present changed to Absent', $n($row['negative'])],
+                ['Staff entering', $n($row['staff_entering'])],
+                ['Staff correcting', $n($row['staff_correcting'])],
+                ['Excuses sent', $row['excuses_detail'] ? $row['excuses_n'].' ('.$row['excuses_detail'].')' : $row['excuses_n']],
+                ['Scored findings', $n($row['flagged'])],
+            ]);
+        } else {
+            $summary[] = ['Summary', 'No attendance under these filters.'];
+        }
+        if ($score) {
+            $summary[] = ['Risk', ucfirst($score['band']).' risk · '.$score['score'].' points'];
+        }
+
+        $rows = array_map(function ($t) {
+            [$code, $label] = array_pad(explode(' - ', (string) $t['status'], 2), 2, '');
+            $scored = array_filter($t['findings'], fn ($x) => $x['weight'] > 0);
+            $excuse = $t['excuse'];
+
+            return [
+                $t['class_date'], $t['class_day'], $t['class_time'], $code, $label, $t['module'], $t['group'], $t['class_type'], $t['teacher'],
+                $t['first_entered_by'] ?: 'not recorded', $t['first_entered_at'], $t['entered_after'] ? $t['entered_after'].' the class' : '',
+                $t['last_changed_by'], $t['last_changed_at'], $t['absence_notice'],
+                implode('; ', array_map(fn ($h) => $h['at'].' '.ucfirst($h['action']).($h['action'] === 'updated' ? ' '.$h['change'] : '').' by '.$h['by'].' ('.$h['screen'].')'
+                    .($h['late'] ? ', late correction' : '').($h['reason'] ? ', reason: "'.$h['reason'].'"' : ''), $t['history'])),
+                $excuse ? trim($excuse['status'].' ('.$excuse['type'].')'.($excuse['by'] !== 'not recorded' ? ' by '.$excuse['by'].' '.$excuse['at'] : '')) : '',
+                $excuse['reason'] ?? '', $excuse['reply'] ?? '',
+                count($scored), array_sum(array_map(fn ($x) => $x['status'] === 'dismissed' ? 0 : $x['weight'], $t['findings'])),
+                implode('; ', array_map(fn ($x) => $x['weight'].' pts: '.$x['summary'].($x['status'] === 'dismissed' ? ' (dismissed)' : ''), $t['findings'])),
+                $t['session_status'] && $t['session_status'] !== 'Completed' ? $t['session_status'] : '', $t['deleted_at'], $t['note'],
+            ];
+        }, $timeline);
+
+        return [
+            'title' => 'Student Attendance Timeline - '.trim($who['registration_no'].' '.$who['name']),
+            'sheet' => 'Timeline',
+            'summary' => $summary,
+            'notes' => [
+                'One row per class date under the filters, oldest first, as on the Student Analysis page. Times are UK time.',
+                'Each record keeps only its first and last editor; earlier changes appear in Change history from the day the attendance history was switched on.',
+                'Points are investigative priorities, not proof of misconduct. Points exclude dismissed findings.',
+            ],
+            'headings' => ['Class date', 'Day', 'Time', 'Status code', 'Status', 'Module', 'Group', 'Class type', 'Tutor', 'First entered by', 'First entered (UK)',
+                'Entered (during / after the class)', 'Last changed by', 'Last changed (UK)', 'Absence notice', 'Change history', 'Excuse', 'Excuse reason (student)',
+                'Excuse reply', 'Scored findings', 'Points', 'Findings', 'Class status', 'Deleted (UK)', 'Note'],
             'rows' => $rows,
         ];
     }
