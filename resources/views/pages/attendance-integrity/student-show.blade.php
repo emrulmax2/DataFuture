@@ -10,6 +10,8 @@
 @section('aim_actions')
     <a href="{{ route('attendance.integrity.students', array_diff_key($query, ['student' => 1])) }}" class="aim-btn"><i data-lucide="arrow-left"></i> All students</a>
     <a href="{{ route('student.show', $subjectId) }}" class="aim-btn" target="_blank"><i data-lucide="external-link"></i> Student record</a>
+    @include('pages.attendance-integrity.partials.export', ['report' => 'student_timeline', 'extra' => ['student' => $subjectId], 'formats' => ['xlsx' => 'Excel (.xlsx)', 'csv' => 'CSV'], 'size' => ''])
+    <button type="button" class="aim-btn" data-aim-print><i data-lucide="printer"></i> Print</button>
     @if($can['manage_investigations'])
         <button type="button" class="aim-btn aim-btn--primary" data-aim-open-case data-subject-type="student" data-subject-id="{{ $subjectId }}" data-subject-label="{{ trim($student['registration_no'].' '.$student['name']) }}"><i data-lucide="folder-plus"></i> Open a case</button>
     @endif
@@ -17,6 +19,12 @@
 
 @section('aim_content')
     @php $r = $row; $n = fn ($v) => $v === null ? '—' : number_format($v); @endphp
+    {{-- Print only: the filter bar is hidden on paper, so the filters used go here. --}}
+    <div class="aim-print-only aim-print-filters">
+        <strong>Filters:</strong>
+        @foreach($filterText as $label => $value){{ $label }}: {{ $value }}@if(!$loop->last) · @endif @endforeach
+        <span>· Printed {{ now('Europe/London')->format('d/m/Y H:i') }} (UK time)</span>
+    </div>
     @if($r)
         <div class="aim-panel">
             <div class="aim-panel__head">
@@ -91,7 +99,7 @@
         @endif
     </div>
 
-    <div class="aim-panel" style="margin-top: 18px;">
+    <div class="aim-panel aim-no-print" style="margin-top: 18px;">
         <div class="aim-panel__head">
             <div><h3>All findings for this student</h3><p>Including patterns that are not about one class date.</p></div>
             <div class="aim-count" id="aimCount"></div>
